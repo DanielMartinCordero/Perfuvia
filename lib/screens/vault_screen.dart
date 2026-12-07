@@ -39,7 +39,6 @@ class VaultScreen extends StatelessWidget {
         // ninguna lectura del armario que las reglas rechazarían.
         if (user == null || user.isAnonymous) {
           return Scaffold(
-            appBar: AppBar(title: const Text("Bóveda personal")),
             body: const GuestPrompt(
               icon: Icons.inventory_2_outlined,
               title: 'Tu armario te espera',
@@ -208,7 +207,6 @@ class _RegisteredVaultState extends State<_RegisteredVault> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text("Bóveda personal")),
       body: _buildBody(),
     );
   }

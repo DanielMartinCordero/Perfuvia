@@ -132,7 +132,6 @@ class _PerfumeDetailScreenState extends State<PerfumeDetailScreen> {
           // 2. Estado de Error o Perfume Borrado
           if (snapshot.hasError || !snapshot.hasData || snapshot.data == null) {
             return Scaffold(
-              appBar: AppBar(title: const Text('Error')),
               body: const Center(
                 child: Text('No se pudo cargar el perfume o ya no existe.'),
               ),
@@ -143,9 +142,6 @@ class _PerfumeDetailScreenState extends State<PerfumeDetailScreen> {
           final perfume = snapshot.data!;
 
           return Scaffold(
-            appBar: AppBar(
-              title: Text(perfume.name),
-            ),
             body: SingleChildScrollView(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,

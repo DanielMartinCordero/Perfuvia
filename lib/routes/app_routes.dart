@@ -96,15 +96,13 @@ class AppRoutes {
                 )
               ]
           ),
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                 path: profile,
-                  builder: (context, state) => const ProfileScreen(),
-                )
-              ]
-            ),
           ]
+      ),
+      // Perfil: pantalla completa fuera del shell. Se abre con push desde el
+      // avatar de la barra superior y tiene su propia flecha de volver.
+      GoRoute(
+        path: profile,
+        builder: (context, state) => const ProfileScreen(),
       ),
     ],
   );
