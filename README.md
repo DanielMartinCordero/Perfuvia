@@ -19,7 +19,7 @@ Built with **Flutter** and **Firebase** (Authentication, Cloud Firestore, Cloud 
 - Profile: view and edit your display name, see and delete the saved search area, sign out.
 - Route guard: private screens redirect to login when there is no session.
 
-Planned (see [ROADMAP.md](ROADMAP.md)): remaining-volume calculator from scale tare data, retail price comparison, an AI-assisted advisor.
+Planned: remaining-volume calculator from scale tare data, retail price comparison, an AI-assisted advisor.
 
 ## Architecture
 
