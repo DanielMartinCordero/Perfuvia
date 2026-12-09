@@ -18,6 +18,7 @@ class PerfuviaTopBar extends StatelessWidget implements PreferredSizeWidget {
     this.showBack = false,
     this.onBack,
     this.tabs,
+    this.search,
   });
 
   /// Alto de la barra en escritorio y en móvil (sin contar la barra de
@@ -37,6 +38,10 @@ class PerfuviaTopBar extends StatelessWidget implements PreferredSizeWidget {
 
   /// Pestañas de navegación de escritorio; null en móvil.
   final Widget? tabs;
+
+  /// Buscador del catálogo, en el hueco entre las pestañas y los botones.
+  /// Solo en escritorio y en la pestaña Catálogo; null en el resto.
+  final Widget? search;
 
   double get _height => isDesktop ? desktopHeight : mobileHeight;
 
@@ -62,7 +67,29 @@ class PerfuviaTopBar extends StatelessWidget implements PreferredSizeWidget {
           height: isDesktop ? 52 : 38,
         ),
         if (tabs != null) ...[const SizedBox(width: 40), tabs!],
-        const Spacer(),
+        // Con buscador, ocupa el hueco del centro: el 40 % del ancho de la
+        // ventana, entre 420 y 720 px (y nunca más del hueco que quede).
+        // Sin él, un Spacer empuja los botones a la derecha
+        if (search != null)
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 32),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: (MediaQuery.sizeOf(context).width * 0.4).clamp(
+                      420,
+                      720,
+                    ),
+                  ),
+                  child: search,
+                ),
+              ),
+            ),
+          )
+        else
+          const Spacer(),
         const ThemeToggleButton(),
         const SizedBox(width: 8),
         const UserAvatarButton(),
