@@ -8,6 +8,7 @@ import '../services/auth_service.dart';
 import '../services/perfumes_service.dart';
 import '../services/vault_service.dart';
 import '../widgets/nearby_stores/nearby_stores_section.dart';
+import '../widgets/perfuvia_top_bar.dart';
 
 class PerfumeDetailScreen extends StatefulWidget {
   final String perfumeId;
@@ -125,6 +126,7 @@ class _PerfumeDetailScreenState extends State<PerfumeDetailScreen> {
           // 1. Estado de Carga (Solo se verá si hacemos F5, si venimos del catálogo será instantáneo)
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Scaffold(
+              appBar: PerfuviaTopBar(),
               body: Center(child: CircularProgressIndicator()),
             );
           }
@@ -132,6 +134,7 @@ class _PerfumeDetailScreenState extends State<PerfumeDetailScreen> {
           // 2. Estado de Error o Perfume Borrado
           if (snapshot.hasError || !snapshot.hasData || snapshot.data == null) {
             return Scaffold(
+              appBar: const PerfuviaTopBar(),
               body: const Center(
                 child: Text('No se pudo cargar el perfume o ya no existe.'),
               ),
@@ -142,6 +145,7 @@ class _PerfumeDetailScreenState extends State<PerfumeDetailScreen> {
           final perfume = snapshot.data!;
 
           return Scaffold(
+            appBar: const PerfuviaTopBar(),
             body: SingleChildScrollView(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
