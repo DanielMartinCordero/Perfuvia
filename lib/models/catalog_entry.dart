@@ -12,6 +12,11 @@ class CatalogEntry {
   final String genre;
   final List<String> notes;
 
+  // Precio más bajo en stock (bestOffer). Solo lo traen las entradas de las
+  // páginas del catálogo, que salen de perfumes/{id} completos; el índice
+  // de búsqueda no lo trae, así que ahí es null.
+  final double? fromPrice;
+
   // Texto ya preparado para buscar. Se calcula una sola vez al crear la
   // entrada, no en cada pulsación del teclado.
   final String searchName; // "le male"
@@ -26,6 +31,7 @@ class CatalogEntry {
     required this.imageUrl,
     required this.genre,
     required this.notes,
+    this.fromPrice,
     required this.searchName,
     required this.searchTitle,
     required this.searchWords,
@@ -35,17 +41,21 @@ class CatalogEntry {
   // La lista paginada lee perfumes/{id} completos. Los pasamos a entrada
   // del índice para pintarlos con la misma tarjeta que la búsqueda
   factory CatalogEntry.fromPerfume(Perfume perfume) {
-    return CatalogEntry.fromMap({
+    return CatalogEntry._fromMap({
       'id': perfume.id,
       'brand': perfume.brand,
       'name': perfume.name,
       'imageUrl': perfume.imageUrl,
       'genre': perfume.genre,
       'notes': [...perfume.notes.values.expand((notes) => notes)],
-    });
+    }, fromPrice: perfume.bestOffer?.price);
   }
 
-  factory CatalogEntry.fromMap(Map<String, dynamic> map) {
+  // Item del índice de búsqueda: sin precio
+  factory CatalogEntry.fromMap(Map<String, dynamic> map) =>
+      CatalogEntry._fromMap(map);
+
+  factory CatalogEntry._fromMap(Map<String, dynamic> map, {double? fromPrice}) {
     final String brand = map['brand'] as String? ?? '';
     final String name = map['name'] as String? ?? '';
     final List<String> notes = map['notes'] is List
@@ -60,6 +70,7 @@ class CatalogEntry {
       imageUrl: map['imageUrl'] as String? ?? '',
       genre: map['genre'] as String? ?? '',
       notes: notes,
+      fromPrice: fromPrice,
       searchName: normalizeForSearch(name),
       searchTitle: searchTitle,
       searchWords: searchTitle.split(' '),
