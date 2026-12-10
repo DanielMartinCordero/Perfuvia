@@ -8,9 +8,9 @@ import 'aura_ring.dart';
 /// anillo con los colores de la nube que gira despacio (AuraRing).
 ///
 /// El texto y el foco los guardan [controller] y [focusNode], que vienen de
-/// fuera (de CatalogSearchScope): así el buscador de la barra superior (PC)
-/// y el del catálogo (móvil) comparten la misma búsqueda. Este widget solo
-/// los escucha para repintarse (borde con el foco, X con texto).
+/// fuera (de ExploreScreen, que es su dueña): así da igual si el buscador se
+/// pinta en la barra superior o en la cabecera de la página. Este widget
+/// solo los escucha para repintarse (borde con el foco, X con texto).
 class SearchBarWidget extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
@@ -71,29 +71,35 @@ class SearchBarWidget extends StatelessWidget {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: TextField(
-                    controller: controller,
-                    focusNode: focusNode,
-                    style: context.text.bodyLarge?.copyWith(
-                      color: colors.onSurface,
-                    ),
-                    cursorColor: colors.primary,
-                    // Sin relleno, bordes ni márgenes: el fondo y el borde los
-                    // pinta la píldora. Hay que quitar los tres bordes a mano;
-                    // si no, el tema pone su borde alrededor del texto
-                    decoration: InputDecoration(
-                      isCollapsed: true,
-                      filled: false,
-                      contentPadding: EdgeInsets.zero,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      hintText: large
-                          ? 'Buscar perfume, marca o nota'
-                          : 'Buscar perfume',
-                      hintStyle: TextStyle(
-                        fontSize: 15,
-                        color: colors.onSurfaceVariant,
+                  // El ancho del campo decide la pista: en la barra de un PC
+                  // estrecho la píldora encoge y la larga se cortaría
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => TextField(
+                      controller: controller,
+                      focusNode: focusNode,
+                      style: context.text.bodyLarge?.copyWith(
+                        color: colors.onSurface,
+                      ),
+                      cursorColor: colors.primary,
+                      // Sin relleno, bordes ni márgenes: el fondo y el borde los
+                      // pinta la píldora. Hay que quitar los tres bordes a mano;
+                      // si no, el tema pone su borde alrededor del texto
+                      decoration: InputDecoration(
+                        isCollapsed: true,
+                        filled: false,
+                        contentPadding: EdgeInsets.zero,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        hintText: constraints.maxWidth < 200
+                            ? 'Buscar'
+                            : large
+                            ? 'Buscar perfume, marca o nota'
+                            : 'Buscar perfume',
+                        hintStyle: TextStyle(
+                          fontSize: 15,
+                          color: colors.onSurfaceVariant,
+                        ),
                       ),
                     ),
                   ),
