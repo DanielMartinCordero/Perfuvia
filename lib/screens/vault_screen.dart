@@ -14,6 +14,7 @@ import '../widgets/vault_card/vault_card_front.dart';
 import '../widgets/vault_card/vault_card_back.dart';
 import '../widgets/vault_card/vault_edit_sheet.dart';
 import '../widgets/guest_prompt.dart';
+import '../widgets/perfuvia_top_bar.dart';
 
 
 // Pantalla del armario. Solo decide qué pintar según la sesión:
@@ -39,6 +40,7 @@ class VaultScreen extends StatelessWidget {
         // ninguna lectura del armario que las reglas rechazarían.
         if (user == null || user.isAnonymous) {
           return Scaffold(
+            appBar: const PerfuviaTopBar(),
             body: const GuestPrompt(
               icon: Icons.inventory_2_outlined,
               title: 'Tu armario te espera',
@@ -207,6 +209,7 @@ class _RegisteredVaultState extends State<_RegisteredVault> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      appBar: const PerfuviaTopBar(),
       body: _buildBody(),
     );
   }
