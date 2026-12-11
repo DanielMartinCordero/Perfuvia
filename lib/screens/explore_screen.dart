@@ -250,10 +250,17 @@ class _ExploreScreenState extends State<ExploreScreen> {
       primary: false, // ya hay barra superior encima: sin hueco de estado
       automaticallyImplyLeading: false,
       toolbarHeight: 0,
-      backgroundColor: context.colors.surface.withValues(alpha: 0.92),
-      surfaceTintColor: context.colors.surface.withValues(alpha: 0),
+      // Transparente en su sitio (se ve la nube); opaca solo cuando vuelve
+      // flotando por encima de las tarjetas (estado scrolledUnder)
+      backgroundColor: WidgetStateColor.resolveWith(
+        (states) => states.contains(WidgetState.scrolledUnder)
+            ? context.colors.surface.withValues(alpha: 0.92)
+            : Colors.transparent,
+      ),
+      surfaceTintColor: Colors.transparent,
+      shadowColor: Colors.transparent,
+      elevation: 0,
       scrolledUnderElevation: 0,
-      shape: Border(bottom: BorderSide(color: context.colors.outlineVariant)),
       bottom: PreferredSize(
         preferredSize: Size.fromHeight(height),
         child: Padding(
