@@ -95,7 +95,7 @@ class _WishlistTabState extends State<WishlistTab>
     _requestedIds.addAll(missing);
 
     try {
-      final perfumes = await _perfumesService.getPerfumesByIds(missing);
+      final perfumes = await _perfumesService.getPerfumesBatch(missing);
       if (!mounted) return;
       setState(() => _perfumes.addAll(perfumes));
     } catch (e) {

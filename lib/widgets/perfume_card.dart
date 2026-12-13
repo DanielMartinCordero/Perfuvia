@@ -5,6 +5,7 @@ import '../models/catalog_entry.dart';
 import '../routes/app_routes.dart';
 import '../theme/theme_context.dart';
 import '../utils/catalog_labels.dart';
+import '../utils/price_format.dart';
 
 /// Tarjeta vertical del catálogo: foto grande arriba y, debajo, marca,
 /// nombre, las dos primeras notas y el género.
@@ -251,7 +252,7 @@ class PerfumeCard extends StatelessWidget {
                 ),
               ),
             TextSpan(
-              text: _formatPrice(entry.fromPrice!),
+              text: formatPrice(entry.fromPrice!),
               style: context.text.titleMedium?.copyWith(
                 fontSize: large ? 16 : 15,
                 fontWeight: FontWeight.w700,
@@ -264,15 +265,6 @@ class PerfumeCard extends StatelessWidget {
         style: const TextStyle(height: _lineHeight),
       ),
     );
-  }
-
-  // Precio en formato español: "68 €" si es entero y "79,95 €" si no
-  static String _formatPrice(double price) {
-    final double rounded = (price * 100).roundToDouble() / 100;
-    if (rounded == rounded.truncateToDouble()) {
-      return '${rounded.toInt()} €';
-    }
-    return '${rounded.toStringAsFixed(2).replaceAll('.', ',')} €';
   }
 
   // "vanilla" -> "Vanilla" (respeta tildes y letras compuestas)

@@ -7,6 +7,9 @@ import '../routes/app_routes.dart';
 import '../services/auth_service.dart';
 import '../services/perfumes_service.dart';
 import '../services/vault_service.dart';
+import '../services/wishlist_service.dart';
+import '../theme/theme_context.dart';
+import '../utils/app_snackbar.dart';
 import '../widgets/nearby_stores/nearby_stores_section.dart';
 import '../widgets/perfuvia_top_bar.dart';
 
@@ -29,6 +32,12 @@ class _PerfumeDetailScreenState extends State<PerfumeDetailScreen> {
   final VaultService _vaultService = VaultService();
   bool _isAdding = false; // Bloqueo para evitar la condición de carrera
 
+  final WishlistService _wishlistService = WishlistService();
+  // ¿Está en la lista de deseos? Se crea una sola vez en initState (no en
+  // build, que se repite) y solo si hay cuenta: el invitado no tiene lista
+  Stream<bool>? _isWishedStream;
+  bool _isTogglingWish = false; // Evita dobles pulsaciones del corazón
+
   @override
   void initState() {
     super.initState();
@@ -42,6 +51,70 @@ class _PerfumeDetailScreenState extends State<PerfumeDetailScreen> {
     else {
       _perfumeFuture = PerfumesService().getPerfumeById(widget.perfumeId);
     }
+
+    if (AuthService().isRegistered) {
+      _isWishedStream = _wishlistService.watchIsWished(widget.perfumeId);
+    }
+  }
+
+  // Corazón: añade o quita el perfume de la lista de deseos
+  Future<void> _toggleWishlist(Perfume perfume, bool isWished) async {
+    // Invitado: mismo trato que el botón del armario. Se le avisa y se le
+    // lleva al armario, que le enseña la vista para crear cuenta
+    if (!AuthService().isRegistered) {
+      AppSnackBar.info(context, 'Crea una cuenta para guardar tu lista de deseos');
+      context.go(AppRoutes.vault);
+      return;
+    }
+
+    setState(() => _isTogglingWish = true);
+    try {
+      if (isWished) {
+        await _wishlistService.remove(perfume.id);
+        if (!mounted) return;
+        AppSnackBar.info(context, '${perfume.name} quitado de tu lista de deseos');
+      } else {
+        await _wishlistService.add(perfume);
+        if (!mounted) return;
+        AppSnackBar.success(
+          context,
+          '${perfume.name} añadido a tu lista de deseos. '
+          'Ponle un precio objetivo en Armario > Deseos.',
+        );
+      }
+    } catch (e) {
+      debugPrint('Error al cambiar la lista de deseos: $e');
+      if (!mounted) return;
+      AppSnackBar.error(context, 'No se pudo actualizar tu lista de deseos');
+    } finally {
+      if (mounted) setState(() => _isTogglingWish = false);
+    }
+  }
+
+  // El corazón escucha el documento del deseo: si se quita desde otra
+  // pantalla u otro dispositivo, cambia solo
+  Widget _buildWishButton(Perfume perfume) {
+    final Stream<bool>? stream = _isWishedStream;
+    if (stream == null) return _heartButton(perfume, false);
+    return StreamBuilder<bool>(
+      stream: stream,
+      builder: (context, snapshot) =>
+          _heartButton(perfume, snapshot.data ?? false),
+    );
+  }
+
+  Widget _heartButton(Perfume perfume, bool isWished) {
+    // Morado (tertiary): el color de deseos y ofertas en toda la app
+    final Color color = context.colors.tertiary;
+    return IconButton(
+      tooltip: isWished ? 'Quitar de mi lista de deseos' : 'Añadir a mi lista de deseos',
+      iconSize: 32,
+      onPressed: _isTogglingWish ? null : () => _toggleWishlist(perfume, isWished),
+      icon: Icon(
+        isWished ? Icons.favorite : Icons.favorite_border,
+        color: color,
+      ),
+    );
   }
 
   // Función extraída para manejar la lógica de añadir al armario
@@ -177,23 +250,38 @@ class _PerfumeDetailScreenState extends State<PerfumeDetailScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          perfume.brand.toUpperCase(),
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.grey.shade600,
-                            letterSpacing: 1.2,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          perfume.name,
-                          style: const TextStyle(
-                            fontSize: 28,
-                            fontWeight: FontWeight.w900,
-                            height: 1.1,
-                          ),
+                        // Marca y nombre a la izquierda; el corazón de la
+                        // lista de deseos a la derecha
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    perfume.brand.toUpperCase(),
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.grey.shade600,
+                                      letterSpacing: 1.2,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    perfume.name,
+                                    style: const TextStyle(
+                                      fontSize: 28,
+                                      fontWeight: FontWeight.w900,
+                                      height: 1.1,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            _buildWishButton(perfume),
+                          ],
                         ),
                         const SizedBox(height: 8),
                         Row(
