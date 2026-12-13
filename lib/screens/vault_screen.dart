@@ -15,11 +15,13 @@ import '../widgets/vault_card/vault_card_back.dart';
 import '../widgets/vault_card/vault_edit_sheet.dart';
 import '../widgets/guest_prompt.dart';
 import '../widgets/perfuvia_top_bar.dart';
+import '../widgets/wishlist/wishlist_tab.dart';
 
 
 // Pantalla del armario. Solo decide qué pintar según la sesión:
 // - invitado (o sin sesión): GuestPrompt invitando a crear cuenta.
-// - registrado: su armario (_RegisteredVault).
+// - registrado: dos pestañas, "Tengo" (_RegisteredVault) y "Deseos"
+//   (WishlistTab).
 // El StreamBuilder vuelve a ejecutar el builder cada vez que cambia la
 // sesión (entrar, salir, cambiar de cuenta), así que la pantalla se
 // actualiza sola aunque la barra de abajo la mantenga viva.
@@ -45,29 +47,73 @@ class VaultScreen extends StatelessWidget {
               icon: Icons.inventory_2_outlined,
               title: 'Tu armario te espera',
               message: 'Crea una cuenta para guardar tus perfumes, '
-                  'saber cuánto te queda de cada uno y mostrarlos al mundo.',
+                  'saber cuánto te queda de cada uno y tener una lista de '
+                  'deseos que te avise cuando bajen de precio.',
             ),
           );
         }
 
         // key con el uid: si cambia la cuenta, Flutter tira el armario
         // anterior y crea uno nuevo (initState se suscribe al nuevo uid).
-        return _RegisteredVault(key: ValueKey(user.uid));
+        return _VaultTabs(key: ValueKey(user.uid));
       },
     );
   }
 }
 
-// El armario del usuario registrado (lo que antes era VaultScreen).
+// Armario del usuario registrado: pestañas "Tengo" y "Deseos" bajo la
+// barra superior. DefaultTabController une el TabBar con el TabBarView.
+class _VaultTabs extends StatelessWidget {
+  const _VaultTabs({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: const PerfuviaTopBar(),
+        body: Column(
+          children: [
+            // En PC las pestañas no se estiran de lado a lado
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: const TabBar(
+                  tabs: [
+                    Tab(icon: Icon(Icons.inventory_2_outlined), text: 'Tengo'),
+                    Tab(icon: Icon(Icons.favorite_border), text: 'Deseos'),
+                  ],
+                ),
+              ),
+            ),
+            const Expanded(
+              child: TabBarView(
+                children: [_RegisteredVault(), WishlistTab()],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// Pestaña "Tengo": los frascos del usuario registrado.
 class _RegisteredVault extends StatefulWidget {
-  const _RegisteredVault({super.key});
+  const _RegisteredVault();
 
   @override
   State<_RegisteredVault> createState() => _RegisteredVaultState();
 }
 
-class _RegisteredVaultState extends State<_RegisteredVault> {
+class _RegisteredVaultState extends State<_RegisteredVault>
+    // Mantiene viva la pestaña al cambiar a "Deseos" y volver: sin esto se
+    // cancelaría la escucha del armario y se volvería a cargar
+    with AutomaticKeepAliveClientMixin {
   final VaultService _vaultService = VaultService();
+
+  @override
+  bool get wantKeepAlive => true;
 
   // 1. Guardamos la suscripción al Stream
   StreamSubscription<List<VaultItem>>? _vaultSubscription;
@@ -208,10 +254,9 @@ class _RegisteredVaultState extends State<_RegisteredVault> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: const PerfuviaTopBar(),
-      body: _buildBody(),
-    );
+    super.build(context); // Obligatorio con AutomaticKeepAliveClientMixin
+    // Sin Scaffold propio: ya lo pone _VaultTabs con la barra superior
+    return _buildBody();
   }
 
   Widget _buildBody() {
