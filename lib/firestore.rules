@@ -151,6 +151,53 @@ service cloud.firestore {
 
         allow delete: if isUser(userId);
       }
+
+      // ---------- Lista de deseos ----------
+      // El ID del documento es el ID del perfume: no puede haber duplicados.
+      // lastNotifiedPrice lo escribe solo la Cloud Function (Admin SDK, que
+      // no pasa por estas reglas) para no repetir avisos: la app no puede
+      // crearlo ni cambiarlo.
+      match /wishlist/{perfumeId} {
+        function validWishlistItem(d, docId) {
+          return d.perfumeId == docId
+            && docId.size() <= 100
+            && d.name is string && d.name.size() <= 200
+            && d.brand is string && d.brand.size() <= 100
+            && d.imageUrl is string && d.imageUrl.size() <= 500
+            // Precio objetivo opcional: null o un número mayor que 0
+            // (Validators.maxTargetPrice como máximo)
+            && (!('targetPrice' in d) || d.targetPrice == null
+                || (d.targetPrice is number && d.targetPrice > 0
+                    && d.targetPrice <= 2000))
+            && d.addedAt is timestamp;
+        }
+
+        allow get: if isUser(userId);
+        // WishlistService.watchAll pide como mucho 30 (maxItems)
+        allow list: if isUser(userId) && smallList(30);
+
+        // Al crear no se acepta lastNotifiedPrice, y la fecha tiene que ser
+        // la del servidor (FieldValue.serverTimestamp()).
+        allow create: if isUser(userId)
+          && request.resource.data.keys().hasOnly([
+              'perfumeId', 'name', 'brand', 'imageUrl', 'targetPrice', 'addedAt'])
+          && validWishlistItem(request.resource.data, perfumeId)
+          && request.resource.data.addedAt == request.time;
+
+        // Al editar (cambiar el precio objetivo) el resto no puede cambiar.
+        // lastNotifiedPrice puede existir porque lo puso el servidor, pero
+        // tiene que quedarse como estaba (o seguir sin existir).
+        allow update: if isUser(userId)
+          && request.resource.data.keys().hasOnly([
+              'perfumeId', 'name', 'brand', 'imageUrl', 'targetPrice', 'addedAt',
+              'lastNotifiedPrice'])
+          && validWishlistItem(request.resource.data, perfumeId)
+          && request.resource.data.addedAt == resource.data.addedAt
+          && request.resource.data.get('lastNotifiedPrice', null)
+              == resource.data.get('lastNotifiedPrice', null);
+
+        allow delete: if isUser(userId);
+      }
     }
   }
 }
