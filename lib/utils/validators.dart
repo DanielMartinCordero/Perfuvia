@@ -3,6 +3,8 @@
 /// sin duplicar código (principio DRY).
 class Validators {
   static const double maxPurchasePrice = 2000;
+  // Precio objetivo de la lista de deseos (mismo máximo en las reglas)
+  static const double maxTargetPrice = 2000;
   static const double maxRating = 5;
   static const int maxCapacityMl = 1000;
   static const int maxNameLength = 50;
@@ -100,6 +102,19 @@ class Validators {
     if (value == null) return null;
     if (value.isNaN || value < 0 || value > maxRating) {
       return 'La valoración debe estar entre 0 y ${maxRating.toStringAsFixed(0)}';
+    }
+    return null;
+  }
+
+  /// Valida el precio objetivo de la lista de deseos. Es opcional: null
+  /// significa "sin aviso". Si hay precio, tiene que ser mayor que 0.
+  static String? validateTargetPrice(double? value) {
+    if (value == null) return null;
+    if (value.isNaN || value <= 0) {
+      return 'El precio tiene que ser mayor que 0';
+    }
+    if (value > maxTargetPrice) {
+      return 'El precio no puede superar los ${maxTargetPrice.toStringAsFixed(0)} €';
     }
     return null;
   }
