@@ -45,7 +45,7 @@ class WishlistService {
   }
 
   // ¿Está este perfume en la lista? Como el ID del documento es el del
-  // perfume, basta con escuchar ese documento (sin consultas)
+  // perfume, basta con escuchar y ver el documento y no el contenido (sin consultas)
   Stream<bool> watchIsWished(String perfumeId) {
     return _userWishlistRef
         .doc(perfumeId)
