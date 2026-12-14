@@ -110,7 +110,7 @@ class Validators {
   /// significa "sin aviso". Si hay precio, tiene que ser mayor que 0.
   static String? validateTargetPrice(double? value) {
     if (value == null) return null;
-    if (value.isNaN || value <= 0) {
+    if (value.isNaN || value <= 0) { //Si no es un número o si es menor que 0
       return 'El precio tiene que ser mayor que 0';
     }
     if (value > maxTargetPrice) {
