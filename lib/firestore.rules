@@ -44,6 +44,14 @@ service cloud.firestore {
 
     // stores: sin bloque = denegado. Solo la lee la Cloud Function (Admin SDK).
 
+    // ---------- Destacados (marca del día) ----------
+    // highlights/today lo escribe la función programada brandOfDay (Admin
+    // SDK). Lo puede leer cualquiera, también sin sesión; no se lista.
+    match /highlights/{docId} {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
     // ---------- Valoraciones ----------
     // Agregado {count, sum} por perfume: lo puede leer cualquiera (la media
     // es pública). Solo escribe la Cloud Function `api` (Admin SDK), dentro
