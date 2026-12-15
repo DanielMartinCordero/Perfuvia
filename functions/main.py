@@ -29,6 +29,10 @@ from billing_guard import stopBilling  # noqa: F401
 # Se despliega con: firebase deploy --only functions:api
 from api import api  # noqa: F401
 
+# Marca del día (brand_of_day.py): función programada, cada día a las 06:00.
+# Se despliega con: firebase deploy --only functions:brandOfDay
+from brand_of_day import brandOfDay  # noqa: F401
+
 initialize_app()
 
 # Opciones de todas las funciones de este fichero (billing_guard.py usa las
