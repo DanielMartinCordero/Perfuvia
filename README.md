@@ -88,6 +88,8 @@ tools/stores/          Node scripts that geocode and load the shops
 | `stores/{osmId}` | Perfume shop: `chain`, `address`, `postalCode`, `city`, `location` (GeoPoint), `geohash` and its prefixes `geohash3`/`geohash4`/`geohash5`, `phone`, `weeklyHours` (map `mon`..`sun` of `"HH:MM-HH:MM"` slots), `osmIds`, `updatedAt` (Timestamp) | Nobody from the client. Read by the `nearbyStores` function; written by `tools/stores/seed_stores.mjs`. |
 | `users/{uid}` | Profile (email, display name, created at, ...). Optional `lastSearchLocation` (GeoPoint, rounded to ~1 km), `lastSearchAt` (Timestamp) and `lastSearchArea` (city of the closest shop) | Owner only. |
 | `users/{uid}/vault/{itemId}` | One owned bottle. Optional `userBottlePhoto`: the user's photo as Base64 JPEG text, under 300,000 characters | Owner only. |
+| `ratings/{perfumeId}` | Rating aggregate: `count`, `sum`, `updatedAt` | Read: anyone. Write: only the `api` function, inside a transaction. |
+| `ratings/{perfumeId}/votes/{uid}` | One user's vote: `stars` (1-5), `updatedAt` | Read: the voter only. Write: only the `api` function. |
 
 Minimal `perfumes` document (exact field names are in `lib/models/perfume.dart`; `prices` and `tareInfo` are optional):
 
@@ -267,6 +269,8 @@ If you change flow-level code (sign-up, navigation) while running, do a full res
 
 App Check is enforced by the `nearbyStores` function, and reCAPTCHA Enterprise does not issue valid tokens on localhost. For web debug runs, register a debug token once in Firebase console > App Check > (web app) > Manage debug tokens and pass it on every run: `flutter run -d chrome --dart-define=APPCHECK_DEBUG_TOKEN=<token>`. On Android debug builds the SDK prints its own debug token in Logcat the first time; register that one for the Android app.
 
+Voting on perfumes goes through the `api` HTTP function. Its URL is set in `lib/config/api_config.dart` (`https://europe-southwest1-parfumdex.cloudfunctions.net/api`); to point at another one, such as the emulator, override it with `--dart-define=API_BASE_URL=<url>`.
+
 ### 4. Check
 
 ```bash
@@ -276,12 +280,14 @@ flutter test
 cd functions && venv\Scripts\python -m unittest -v
 ```
 
+The concurrency test of the ratings API is in `tools/load/` (see its README).
+
 ## Using the app
 
 1. **First launch:** swipe through the three onboarding pages, or skip. It is not shown again.
 2. **Register** with an email, a display name and a password (6 or more characters), or **sign in** if you already have an account.
 3. **Catalog tab:** browse the grid in alphabetical order and tap **Cargar más** at the end for the next 48, narrow it with the genre and season chips, or use the search bar (name, brand or note). Tap a perfume to open its detail.
-4. **Detail:** see notes, seasons and offers, and tap **Añadir a mi armario** (add to my wardrobe) to add it to your vault. Duplicates are blocked, and the free tier allows 5 perfumes.
+4. **Detail:** see notes, seasons and offers, rate it from 1 to 5 stars (tap your star again to remove the vote), and tap **Añadir a mi armario** (add to my wardrobe) to add it to your vault. Duplicates are blocked, and the free tier allows 5 perfumes.
 5. **Vault tab:** your perfumes, updated in real time. Tap **Últimos 30 días** to see only the ones added in the last 30 days. A brand-new account shows an empty state with a shortcut to the catalog. Edit a bottle to add a photo from the camera or the gallery; flip the card to see it.
 6. **Nearby shops:** at the bottom of a perfume detail, tap **Ver perfumerías cercanas** and allow location. Tap a marker or a row of the list to open the shop card.
 7. **Profile tab:** edit your display name, delete the saved search area, or sign out.

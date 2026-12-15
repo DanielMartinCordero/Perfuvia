@@ -92,3 +92,7 @@ tools/stores/node_modules/
 functions/venv/
 functions/__pycache__/
 firebase-debug*.log
+
+# --- Prueba de carga (tools/load) ---
+tools/load/.venv/
+tools/load/__pycache__/
