@@ -53,6 +53,7 @@ dependencies:
   image: ^4.12.0
   # In dependencies (not dev): preserve()/remove() are called at runtime
   flutter_native_splash: ^2.4.8
+  http: ^1.7.0
 
 dev_dependencies:
   flutter_test:
