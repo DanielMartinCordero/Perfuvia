@@ -12,6 +12,7 @@ import '../theme/theme_context.dart';
 import '../utils/app_snackbar.dart';
 import '../widgets/nearby_stores/nearby_stores_section.dart';
 import '../widgets/perfuvia_top_bar.dart';
+import '../widgets/ratings/perfume_rating_section.dart';
 
 class PerfumeDetailScreen extends StatefulWidget {
   final String perfumeId;
@@ -312,6 +313,10 @@ class _PerfumeDetailScreenState extends State<PerfumeDetailScreen> {
                   ),
 
                   const Divider(),
+
+                  // Valoraciones: media, nº de votos y estrellas para votar
+                  PerfumeRatingSection(perfumeId: perfume.id),
+                  const Divider(height: 32),
 
                   // 3. Notas Olfativas (Solo pintamos las que existan)
                   if (perfume.notes.isNotEmpty) ...[
