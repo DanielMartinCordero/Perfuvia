@@ -44,6 +44,22 @@ service cloud.firestore {
 
     // stores: sin bloque = denegado. Solo la lee la Cloud Function (Admin SDK).
 
+    // ---------- Valoraciones ----------
+    // Agregado {count, sum} por perfume: lo puede leer cualquiera (la media
+    // es pública). Solo escribe la Cloud Function `api` (Admin SDK), dentro
+    // de una transacción, para que no se pierdan votos.
+    match /ratings/{perfumeId} {
+      allow get: if true;
+      allow list: if smallList(50);
+      allow write: if false;
+
+      // Voto de cada usuario: solo lo ve su dueño (para marcar sus estrellas).
+      match /votes/{voterId} {
+        allow get: if isUser(voterId);
+        allow list, write: if false;
+      }
+    }
+
     // ---------- Usernames ----------
     // Un usuario = un handle. El handle y el perfil se crean juntos y se
     // borran juntos (mismo batch), así nadie puede acaparar nombres.
