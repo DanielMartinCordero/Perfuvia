@@ -9,6 +9,8 @@ import '../services/users_service.dart';
 import '../models/user_profile.dart';
 import '../utils/validators.dart';
 import '../widgets/guest_prompt.dart';
+import '../widgets/profile/support_section.dart';
+import '../widgets/profile/supporter_badge.dart';
 
 // Pantalla del perfil. Solo decide qué pintar según la sesión:
 // - invitado (o sin sesión): GuestPrompt invitando a crear cuenta.
@@ -221,6 +223,8 @@ class _RegisteredProfileState extends State<_RegisteredProfile> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const Icon(Symbols.person_outline, size: 100, color: Colors.deepPurple),
+                  // Insignia "Mecenas" si ha donado (aparece sola al pagar)
+                  const SupporterBadge(),
                   const SizedBox(height: 32),
                   
                   // Formulario de edición
@@ -323,6 +327,11 @@ class _RegisteredProfileState extends State<_RegisteredProfile> {
                       ),
                     ),
                   ],
+
+                  const SizedBox(height: 32),
+
+                  // Donación con Stripe (modo prueba)
+                  const SupportSection(),
 
                   const SizedBox(height: 48),
 
