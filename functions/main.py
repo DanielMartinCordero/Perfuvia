@@ -38,6 +38,11 @@ from brand_of_day import brandOfDay  # noqa: F401
 #   firebase deploy --only functions:onPerfumePriceDrop
 from price_alerts import onPerfumePriceDrop  # noqa: F401
 
+# Webhook de Stripe para las donaciones (donations.py). La creación del pago
+# va dentro de `api` (POST /donations). Se despliega con:
+#   firebase deploy --only functions:stripeWebhook
+from donations import stripeWebhook  # noqa: F401
+
 initialize_app()
 
 # Opciones de todas las funciones de este fichero (billing_guard.py usa las

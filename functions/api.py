@@ -5,6 +5,8 @@ Rutas
   GET    /perfumes/{id}/rating    media y nº de votos (público)
   POST   /perfumes/{id}/rating    votar {"stars": 1..5} (usuario registrado)
   DELETE /perfumes/{id}/rating    retirar mi voto (usuario registrado)
+  POST   /donations               donar {"amountEur": 2|5|10}: devuelve la
+                                  URL de pago de Stripe (ver donations.py)
 
 Respuestas en JSON; los errores son {"error": "mensaje"}.
 
@@ -26,9 +28,11 @@ import threading
 import time
 from datetime import datetime, timezone
 
+import stripe
 from firebase_admin import app_check, auth, firestore
 from firebase_functions import https_fn, options
 
+import donations
 import rate_limit
 import ratings
 
@@ -46,6 +50,9 @@ ALLOW_UNSAFE_MODE = os.environ.get("ALLOW_UNSAFE_MODE") == "1"
 # Votos (o cambios de voto) por usuario y minuto. Más bajo que el límite de
 # nearbyStores: nadie valora más de 5 perfumes por minuto con sentido.
 VOTES_PER_MINUTE = 5
+
+# Intentos de donación por usuario y minuto (cada uno crea una sesión de pago).
+DONATIONS_PER_MINUTE = 3
 
 # Intentos de una transacción antes de rendirse. Con 50 votos a la vez sobre
 # el mismo perfume hay muchos choques: los 5 de serie se quedan cortos.
@@ -67,8 +74,9 @@ _LOCALHOST = re.compile(r"^http://(localhost|127\.0\.0\.1)(:\d+)?$")
 # concurrency=40: una copia atiende hasta 40 peticiones a la vez en hilos
 # distintos, así que estos diccionarios se tocan siempre con el candado puesto.
 _lock = threading.Lock()
-# Votos recientes de cada usuario (ver rate_limit.py).
+# Votos y donaciones recientes de cada usuario (ver rate_limit.py).
 _recent_votes = {}
+_recent_donations = {}
 # IDs de perfumes que ya sabemos que existen: el catálogo no cambia, así que
 # solo se lee el perfume la primera vez. Tope para que no crezca sin fin.
 _known_perfumes = set()
@@ -95,6 +103,8 @@ class ApiError(Exception):
     cpu=1,
     timeout_sec=30,
     memory=options.MemoryOption.MB_512,
+    # Clave de Stripe para crear los pagos (Secret Manager, no va en el código)
+    secrets=[donations.STRIPE_SECRET_KEY],
 )
 def api(req: https_fn.Request) -> https_fn.Response:
     started = time.monotonic()
@@ -132,6 +142,11 @@ def _dispatch(req, path):
         if req.method != "GET":
             raise ApiError(405, "Método no permitido.")
         return _health()
+
+    if path.rstrip("/") == "/donations":
+        if req.method != "POST":
+            raise ApiError(405, "Método no permitido.")
+        return 200, _donate(req), {}
 
     perfume_id = ratings.parse_rating_path(path)
     if perfume_id is None:
@@ -203,16 +218,34 @@ def _unvote(req, perfume_id):
     return result
 
 
+def _donate(req):
+    uid = _check_caller(req, _recent_donations, DONATIONS_PER_MINUTE,
+                        action="donar", too_many="Demasiados intentos seguidos. Espera un minuto.")
+    amount = donations.parse_amount(req.get_json(silent=True))
+    if amount is None:
+        raise ApiError(400, 'Se esperaba {"amountEur": 2, 5 o 10}.')
+    try:
+        url = donations.create_donation(uid, amount)
+    except stripe.StripeError as error:
+        _log("ERROR", "POST", "/donations", 502, time.monotonic(), error=type(error).__name__)
+        raise ApiError(502, "No se pudo iniciar el pago. Inténtalo más tarde.") from None
+    return {"url": url}
+
+
 # ---------- Comprobaciones antes de escribir ----------
 
 
-def _check_caller(req):
+def _check_caller(req, recent=None, max_calls=VOTES_PER_MINUTE, action="votar",
+                  too_many="Demasiados votos seguidos. Espera un minuto."):
     """Comprueba quién llama, en orden, y devuelve su uid.
 
     1. Token de Firebase Auth válido.  2. No es invitado (anónimo).
-    3. Token de App Check (que viene de la app).  4. Límite de votos.
+    3. Token de App Check (que viene de la app).  4. Límite por minuto
+    (votos por defecto; las donaciones pasan su propio contador).
     Todo esto va antes de tocar Firestore: rechazar no cuesta lecturas.
     """
+    if recent is None:
+        recent = _recent_votes
     header = req.headers.get("Authorization", "")
     if not header.startswith("Bearer "):
         raise ApiError(401, "Falta el token de sesión.")
@@ -222,7 +255,7 @@ def _check_caller(req):
         raise ApiError(401, "Token de sesión no válido.") from None
 
     if decoded.get("firebase", {}).get("sign_in_provider") == "anonymous":
-        raise ApiError(401, "Crea una cuenta para votar.")
+        raise ApiError(401, f"Crea una cuenta para {action}.")
 
     if REQUIRE_APP_CHECK:
         app_check_token = req.headers.get("X-Firebase-AppCheck", "")
@@ -235,11 +268,9 @@ def _check_caller(req):
 
     uid = decoded["uid"]
     with _lock:
-        allowed = rate_limit.allow_call(
-            _recent_votes, uid, time.monotonic(), max_calls=VOTES_PER_MINUTE
-        )
+        allowed = rate_limit.allow_call(recent, uid, time.monotonic(), max_calls=max_calls)
     if not allowed:
-        raise ApiError(429, "Demasiados votos seguidos. Espera un minuto.", {"Retry-After": "60"})
+        raise ApiError(429, too_many, {"Retry-After": "60"})
     return uid
 
 

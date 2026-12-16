@@ -4,3 +4,5 @@ haversine~=2.9
 google-cloud-billing~=1.21
 # Zonas horarias (Europe/Madrid) para zoneinfo, por si el sistema no las trae (Windows)
 tzdata>=2025.2
+# Pagos de las donaciones (Stripe Checkout)
+stripe~=12.5
