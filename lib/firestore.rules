@@ -222,6 +222,37 @@ service cloud.firestore {
 
         allow delete: if isUser(userId);
       }
+
+      // ---------- Móviles para notificaciones push ----------
+      // Un documento por móvil y el ID es el token de FCM: el mismo móvil no
+      // se guarda dos veces. Solo lo lee y escribe su dueño; la Cloud Function
+      // de bajadas de precio los lee con el Admin SDK (sin pasar por aquí).
+      match /devices/{token} {
+        function validDevice(d) {
+          return d.keys().hasOnly(['token', 'platform', 'updatedAt'])
+            && d.token == token
+            && token.size() <= 1000
+            && d.platform == 'android'
+            && d.updatedAt == request.time;
+        }
+
+        allow get, delete: if isUser(userId);
+        allow create, update: if isUser(userId) && validDevice(request.resource.data);
+        // Nadie lista los tokens desde la app
+        allow list: if false;
+      }
+
+      // ---------- Avisos de bajada de precio ----------
+      // Los crea solo la Cloud Function. El usuario puede leerlos y marcarlos
+      // como leídos, nada más.
+      match /alerts/{alertId} {
+        allow get: if isUser(userId);
+        allow list: if isUser(userId) && smallList(50);
+        allow update: if isUser(userId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+          && request.resource.data.read is bool;
+        allow create, delete: if false;
+      }
     }
   }
 }
