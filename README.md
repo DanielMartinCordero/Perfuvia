@@ -88,6 +88,7 @@ tools/stores/          Node scripts that geocode and load the shops
 | `stores/{osmId}` | Perfume shop: `chain`, `address`, `postalCode`, `city`, `location` (GeoPoint), `geohash` and its prefixes `geohash3`/`geohash4`/`geohash5`, `phone`, `weeklyHours` (map `mon`..`sun` of `"HH:MM-HH:MM"` slots), `osmIds`, `updatedAt` (Timestamp) | Nobody from the client. Read by the `nearbyStores` function; written by `tools/stores/seed_stores.mjs`. |
 | `users/{uid}` | Profile (email, display name, created at, ...). Optional `lastSearchLocation` (GeoPoint, rounded to ~1 km), `lastSearchAt` (Timestamp) and `lastSearchArea` (city of the closest shop) | Owner only. |
 | `users/{uid}/vault/{itemId}` | One owned bottle. Optional `userBottlePhoto`: the user's photo as Base64 JPEG text, under 300,000 characters | Owner only. |
+| `highlights/today` | Brand of the day: `brand`, `date` (`YYYY-MM-DD`, Madrid time), `perfumeCount`, `recent` (last 7 brands), `updatedAt`. Written every day at 06:00 by the scheduled `brandOfDay` function | Read: anyone. Write: only the function. |
 | `ratings/{perfumeId}` | Rating aggregate: `count`, `sum`, `updatedAt` | Read: anyone. Write: only the `api` function, inside a transaction. |
 | `ratings/{perfumeId}/votes/{uid}` | One user's vote: `stars` (1-5), `updatedAt` | Read: the voter only. Write: only the `api` function. |
 
@@ -216,6 +217,24 @@ The backend is pay-as-you-go, so a bug or abuse could turn into a bill. Several 
 - **Only the real app can call the backend.** App Check (Play Integrity on Android, reCAPTCHA Enterprise on web) is enforced by the `nearbyStores` function, which also requires a signed-in user and rate-limits each one.
 - **No bulk downloads.** The security rules reject list queries without a `limit` or above the maximum, and the `stores` collection cannot be read from the client at all.
 
+## Concurrency load test
+
+Voting updates two documents (the aggregate `{count, sum}` and the user's vote) inside a Firestore transaction. The experiment in `experiments/load_test/` shows why: 50 test users vote on the same perfume at the same moment, and the script compares what Firestore stored with what was expected.
+
+Without a transaction (`?mode=unsafe`, only enabled for the test) two requests can read the same aggregate and the second write overwrites the first: a *lost update*. With the transaction, Firestore detects the conflict and retries the late request, so every vote counts.
+
+How to run it, and how to keep it within the project's cost alerts, is in [`experiments/load_test/README.md`](experiments/load_test/README.md). Results are saved in [`experiments/load_test/results/`](experiments/load_test/results/).
+
+Results on 2026-12-15 (50 users, same perfume, 2 minutes between phases):
+
+| Phase | Transaction | Requests OK | Expected count / sum | Stored count / sum | p50 / p95 latency |
+|---|---|---|---|---|---|
+| `safe` (first votes) | yes | 50 / 50 | 50 / 150 | 50 / 150 | 5.1 s / 8.5 s |
+| `repeat` (change to 5) | yes | 50 / 50 | 50 / 250 | 50 / 250 | 4.4 s / 7.8 s |
+| `unsafe` (first votes) | no | 50 / 50 | 50 / 150 | **5 / 18** | 1.5 s / 2.8 s |
+
+Without the transaction every request answered 200, yet 45 of the 50 votes were lost from the aggregate (the 50 vote documents were written; the counter was not). With the transaction nothing was lost: conflicting votes were retried (35 and 40 retries), which is why they are slower. Fifty votes on the very same document at once is a worst case; normal traffic spreads across many perfumes.
+
 ## Getting started
 
 ### Prerequisites
@@ -280,7 +299,7 @@ flutter test
 cd functions && venv\Scripts\python -m unittest -v
 ```
 
-The concurrency test of the ratings API is in `tools/load/` (see its README).
+The concurrency test of the ratings API is in `experiments/load_test/` (see [Concurrency load test](#concurrency-load-test)).
 
 ## Using the app
 
