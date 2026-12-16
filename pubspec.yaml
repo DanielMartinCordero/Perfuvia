@@ -54,6 +54,8 @@ dependencies:
   # In dependencies (not dev): preserve()/remove() are called at runtime
   flutter_native_splash: ^2.4.8
   http: ^1.7.0
+  firebase_messaging: ^15.2.10
+  web_socket_channel: ^3.0.3
 
 dev_dependencies:
   flutter_test:

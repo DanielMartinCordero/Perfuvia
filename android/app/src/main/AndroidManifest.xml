@@ -9,6 +9,8 @@
          permiso: Android 13+ usa el Photo Picker y las versiones anteriores
          el selector de archivos del sistema. -->
     <uses-permission android:name="android.permission.CAMERA"/>
+    <!-- Notificaciones de bajada de precio (Android 13+ lo pide al usuario) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 
     <application
         android:label="Perfuvia"
@@ -36,6 +38,12 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- Canal por defecto de las push de FCM. El mismo id que usa la
+             Cloud Function (price_alerts.py). Si la app no ha creado ese canal,
+             FCM usa su canal genérico y la notificación llega igual. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="price_drops" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

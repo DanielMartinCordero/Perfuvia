@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart'; // Para usar debugPrint
 import 'package:google_sign_in/google_sign_in.dart';
 
 import 'map_services/nearby_stores_service.dart';
+import 'push_service.dart';
 import 'users_service.dart';
 
 // Los tres finales posibles del login con Google
@@ -51,10 +52,15 @@ class AuthService {
 
   // Vigila la sesión durante toda la app: si desaparece (cerrar sesión,
   // registro fallido o cuenta anónima borrada por la limpieza de 30 días),
-  // vuelve a entrar como invitado.
+  // vuelve a entrar como invitado. Con una cuenta registrada activa los
+  // avisos push de bajadas de precio (solo hacen algo en Android).
   void watchSession() {
     _auth.authStateChanges().listen((user) {
-      if (user == null) ensureGuestSession();
+      if (user == null) {
+        ensureGuestSession();
+      } else if (!user.isAnonymous) {
+        PushService.instance.start(user.uid);
+      }
     });
   }
 
@@ -256,6 +262,8 @@ class AuthService {
       }
     }
     NearbyStoresService.instance.clear();
+    // Antes de cerrar sesión: borrar el token necesita la sesión activa
+    await PushService.instance.stop();
     await _auth.signOut();
   }
 }
