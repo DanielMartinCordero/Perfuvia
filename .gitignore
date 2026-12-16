@@ -93,6 +93,6 @@ functions/venv/
 functions/__pycache__/
 firebase-debug*.log
 
-# --- Prueba de carga (experiments/load_test) ---
-experiments/load_test/.venv/
-experiments/load_test/__pycache__/
+# --- Experimentos (experiments/*): entornos virtuales y caché ---
+experiments/*/.venv/
+experiments/*/__pycache__/
