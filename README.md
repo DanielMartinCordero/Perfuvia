@@ -88,6 +88,7 @@ tools/stores/          Node scripts that geocode and load the shops
 | `stores/{osmId}` | Perfume shop: `chain`, `address`, `postalCode`, `city`, `location` (GeoPoint), `geohash` and its prefixes `geohash3`/`geohash4`/`geohash5`, `phone`, `weeklyHours` (map `mon`..`sun` of `"HH:MM-HH:MM"` slots), `osmIds`, `updatedAt` (Timestamp) | Nobody from the client. Read by the `nearbyStores` function; written by `tools/stores/seed_stores.mjs`. |
 | `users/{uid}` | Profile (email, display name, created at, ...). Optional `lastSearchLocation` (GeoPoint, rounded to ~1 km), `lastSearchAt` (Timestamp) and `lastSearchArea` (city of the closest shop) | Owner only. |
 | `users/{uid}/vault/{itemId}` | One owned bottle. Optional `userBottlePhoto`: the user's photo as Base64 JPEG text, under 300,000 characters | Owner only. |
+| `orders/{sessionId}` | Donation order: `uid`, `amount` (EUR), `currency`, `status` (`pending`, `paid`, `expired`), `createdAt`, `paidAt` | Owner reads (list only filtered by their uid). Written only by the `api` function and the Stripe webhook. |
 | `users/{uid}/devices/{token}` | One Android device for push notifications: `token` (same as the document ID), `platform`, `updatedAt` | Owner only (no list). Read by the `onPerfumePriceDrop` function, which deletes tokens FCM reports as invalid. |
 | `users/{uid}/alerts/{id}` | Price drop history: `perfumeId`, `name`, `imageUrl`, `oldPrice`, `newPrice`, `storeName`, `createdAt`, `read` | Owner reads and can only change `read`. Written only by `onPerfumePriceDrop`. |
 | `highlights/today` | Brand of the day: `brand`, `date` (`YYYY-MM-DD`, Madrid time), `perfumeCount`, `recent` (last 7 brands), `updatedAt`. Written every day at 06:00 by the scheduled `brandOfDay` function | Read: anyone. Write: only the function. |
@@ -236,6 +237,47 @@ Results on 2026-12-15 (50 users, same perfume, 2 minutes between phases):
 | `unsafe` (first votes) | no | 50 / 50 | 50 / 150 | **5 / 18** | 1.5 s / 2.8 s |
 
 Without the transaction every request answered 200, yet 45 of the 50 votes were lost from the aggregate (the 50 vote documents were written; the counter was not). With the transaction nothing was lost: conflicting votes were retried (35 and 40 retries), which is why they are slower. Fifty votes on the very same document at once is a worst case; normal traffic spreads across many perfumes.
+
+## Donations (Stripe test mode)
+
+Registered users can support Perfuvia with 2, 5 or 10 € and get a "Mecenas"
+badge. It uses Stripe Checkout, so the payment page belongs to Stripe and the
+card never touches the app; the same flow works on Android and on the web.
+
+```
+app ── POST /donations {amountEur} ──▶ api (functions/api.py + donations.py)
+        ◀── {url} ──                     creates the Checkout Session and orders/{sessionId} = pending
+app opens url ──▶ Stripe Checkout ──▶ user pays
+Stripe ── signed checkout.session.completed ──▶ stripeWebhook
+        transaction: orders/{id}.status = paid, users/{uid}.supporter = true
+app listens to users/{uid} ──▶ the badge appears by itself
+```
+
+- The server only accepts 2, 5 or 10 €: the client cannot choose another amount.
+- **Why a webhook and not the redirect:** anyone can open the `success_url` by
+  hand, so it proves nothing. The webhook is signed with a secret that only
+  Stripe and the function know (`stripe.Webhook.construct_event`); an invalid
+  signature gets a 400.
+- **Idempotent:** Stripe retries webhooks. The order is updated inside a
+  transaction and an order that is already `paid` is left alone, so a repeated
+  event never counts twice.
+- The keys (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`) are Firebase secrets
+  (Secret Manager), not in the code or in `.env`.
+- Security rules: users read only their own orders; nobody can write orders or
+  the `supporter`/`supportedAt` profile fields from the client.
+
+Test it with the [Stripe CLI](https://docs.stripe.com/stripe-cli):
+
+```powershell
+stripe listen --forward-to https://europe-southwest1-parfumdex.cloudfunctions.net/stripeWebhook
+stripe trigger checkout.session.completed
+```
+
+`stripe trigger` creates a session the app did not create, so the webhook
+answers 200 and ignores it (no order): it checks the signature and the wiring.
+The full flow is a real test payment from the profile screen with the card
+`4242 4242 4242 4242` (accepted) or `4000 0000 0000 0002` (declined), any
+future date and any CVC.
 
 ## Getting started
 

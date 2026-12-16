@@ -92,7 +92,9 @@ service cloud.firestore {
       return d.keys().hasOnly([
           'email', 'displayName', 'username', 'isPublic', 'createdAt',
           'genre', 'birthYear', 'scentPreference',
-          'lastSearchLocation', 'lastSearchAt', 'lastSearchArea'])
+          'lastSearchLocation', 'lastSearchAt', 'lastSearchArea',
+          // Insignia de mecenas: solo la escribe el webhook de Stripe
+          'supporter', 'supportedAt'])
         && d.displayName is string && d.displayName.size() <= 50
         && d.username is string && d.username.matches('^[a-z0-9]{3,30}$')
         && optString(d, 'email', 254)
@@ -110,6 +112,16 @@ service cloud.firestore {
         && optString(d, 'lastSearchArea', 100);
     }
 
+    // ---------- Pedidos de donación ----------
+    // Los crea la API y los actualiza el webhook de Stripe (Admin SDK). Cada
+    // usuario solo ve los suyos: list exige filtrar por su uid.
+    match /orders/{orderId} {
+      allow get: if isRegistered() && resource.data.uid == request.auth.uid;
+      allow list: if isRegistered() && smallList(20)
+        && resource.data.uid == request.auth.uid;
+      allow write: if false;
+    }
+
     match /users/{userId} {
       allow get: if isUser(userId);
       allow list: if false;
@@ -118,6 +130,8 @@ service cloud.firestore {
       // a nombre del mismo usuario (getAfter mira el estado final).
       allow create: if isUser(userId)
         && validProfile(request.resource.data)
+        && !('supporter' in request.resource.data)
+        && !('supportedAt' in request.resource.data)
         && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == request.auth.uid;
 
       // El username y la fecha de alta no se pueden cambiar editando el
@@ -125,7 +139,10 @@ service cloud.firestore {
       allow update: if isUser(userId)
         && validProfile(request.resource.data)
         && request.resource.data.username == resource.data.username
-        && request.resource.data.createdAt == resource.data.createdAt;
+        && request.resource.data.createdAt == resource.data.createdAt
+        // La insignia no se puede poner, quitar ni cambiar desde la app
+        && request.resource.data.get('supporter', null) == resource.data.get('supporter', null)
+        && request.resource.data.get('supportedAt', null) == resource.data.get('supportedAt', null);
 
       // Borrar el perfil obliga a liberar su handle en el mismo batch: no
       // pueden quedar handles reservados sin perfil.
