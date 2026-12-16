@@ -2,12 +2,15 @@ import 'dart:math' as math;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../models/catalog_entry.dart';
 import '../models/perfume.dart';
+import '../routes/app_routes.dart';
 import '../services/catalog_search_service.dart';
 import '../services/perfumes_service.dart';
 import '../theme/theme_context.dart';
+import '../widgets/catalog/brand_of_day_card.dart';
 import '../widgets/catalog/catalog_grid.dart';
 import '../widgets/catalog/catalog_header.dart';
 import '../widgets/catalog_filters.dart';
@@ -220,6 +223,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                   ),
                 ),
                 if (!isDesktop) _buildMobileSearchHeader(padding),
+                _buildBrandOfDay(padding),
                 // Sin texto: lista paginada. Con texto: búsqueda en el índice
                 if (_searchQuery.isEmpty)
                   ..._buildPagedList(isDesktop, padding)
@@ -267,6 +271,28 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 _buildFilters(false),
               ],
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // Marca del día, solo en el catálogo "limpio" (sin búsqueda ni filtros).
+  // SliverVisibility con maintainState: al buscar o filtrar se oculta pero
+  // no se destruye, así al volver no lee Firestore otra vez
+  Widget _buildBrandOfDay(double padding) {
+    final bool show = _searchQuery.isEmpty && _genre == null && _season == null;
+    return SliverVisibility(
+      visible: show,
+      maintainState: true,
+      sliver: SliverToBoxAdapter(
+        child: BrandOfDayCard(
+          sidePadding: padding,
+          // Mismo destino que las tarjetas del catálogo. Se pasa el
+          // perfume entero (extra) para que el detalle no tenga que leerlo
+          onPerfumeTap: (Perfume perfume) => context.go(
+            '${AppRoutes.explore}/detail/${perfume.id}',
+            extra: perfume,
           ),
         ),
       ),
