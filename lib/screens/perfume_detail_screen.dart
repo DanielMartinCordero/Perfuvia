@@ -10,6 +10,7 @@ import '../services/vault_service.dart';
 import '../services/wishlist_service.dart';
 import '../theme/theme_context.dart';
 import '../utils/app_snackbar.dart';
+import '../widgets/live/live_viewers_chip.dart';
 import '../widgets/nearby_stores/nearby_stores_section.dart';
 import '../widgets/perfuvia_top_bar.dart';
 import '../widgets/ratings/perfume_rating_section.dart';
@@ -308,6 +309,8 @@ class _PerfumeDetailScreenState extends State<PerfumeDetailScreen> {
                             ],
                           ],
                         ),
+                        // En directo: cuántas personas lo están viendo
+                        LiveViewersChip(perfumeId: perfume.id),
                       ],
                     ),
                   ),
