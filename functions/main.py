@@ -33,6 +33,11 @@ from api import api  # noqa: F401
 # Se despliega con: firebase deploy --only functions:brandOfDay
 from brand_of_day import brandOfDay  # noqa: F401
 
+# Avisos de bajada de precio (price_alerts.py): trigger de Firestore que
+# salta al cambiar un perfume. Se despliega con:
+#   firebase deploy --only functions:onPerfumePriceDrop
+from price_alerts import onPerfumePriceDrop  # noqa: F401
+
 initialize_app()
 
 # Opciones de todas las funciones de este fichero (billing_guard.py usa las
