@@ -34,16 +34,12 @@ List<Perfume> prepareBrandRow(Iterable<Perfume> perfumes) {
 /// El precio más barato en stock de todos los perfumes ("desde X €"), o
 /// null si ninguno tiene ofertas.
 double? lowestPrice(Iterable<Perfume> perfumes) {
-  double? lowest;
-
-  for (final Perfume p in perfumes) {
+  // fold recorre la lista llevando un acumulador: aquí, el más barato
+  // visto hasta ahora (null mientras no haya ninguno con precio).
+  return perfumes.fold<double?>(null, (double? lowest, Perfume p) {
     final double? price = p.bestOffer?.price;
-    if (price != null) {
-      if (lowest == null || price < lowest) {
-        lowest = price;
-      }
-    }
-  }
-
-  return lowest;
+    if (price == null) return lowest;
+    if (lowest == null || price < lowest) return price;
+    return lowest;
+  });
 }
