@@ -21,6 +21,94 @@ Built with **Flutter** and **Firebase** (Authentication, Cloud Firestore, Cloud 
 
 Planned: remaining-volume calculator from scale tare data, retail price comparison, an AI-assisted advisor.
 
+## Architecture overview
+
+The backend uses four communication models, plus Stripe calling back into it:
+
+```mermaid
+flowchart LR
+  subgraph Client["Flutter app (Android / Web)"]
+    APP[App]
+  end
+
+  subgraph Firebase["Firebase / Google Cloud"]
+    API["api<br/>HTTP function"]
+    NEAR["nearbyStores<br/>callable function"]
+    WH["stripeWebhook<br/>HTTP function"]
+    FS[(Cloud Firestore)]
+    TRIG["onPerfumePriceDrop<br/>Firestore trigger"]
+    SCHED["Cloud Scheduler<br/>06:00 Madrid"]
+    BOD["brandOfDay<br/>scheduled function"]
+    FCM["Firebase Cloud Messaging"]
+    WS["perfuvia-ws<br/>WebSocket server (Cloud Run)"]
+  end
+
+  WIKI["Wikipedia REST API"]
+  STRIPE["Stripe Checkout"]
+
+  %% 1. Request/response (HTTP)
+  APP -- "HTTP: ratings, donations" --> API
+  APP -- "callable: nearby shops" --> NEAR
+  APP -- "HTTP: brand summary" --> WIKI
+  API --> FS
+  NEAR --> FS
+
+  %% 2. Event-driven
+  FS -- "perfumes/{id} updated" --> TRIG
+  TRIG -- "push" --> FCM
+  FCM -. "notification (Android)" .-> APP
+
+  %% 3. Scheduled
+  SCHED -- "cron" --> BOD
+  BOD -- "highlights/today" --> FS
+
+  %% 4. Realtime
+  APP <== "WebSocket: join / viewers / price_drop" ==> WS
+  TRIG -- "POST /publish" --> WS
+
+  %% Payments
+  APP -- "opens Checkout URL" --> STRIPE
+  STRIPE -- "signed webhook" --> WH
+  WH -- "order paid, supporter badge" --> FS
+```
+
+When each model fits:
+
+- **Request/response (HTTP):** the client needs an answer now and waits for it, like a vote, a donation, a shop search or a Wikipedia summary.
+- **Event-driven (trigger):** something must happen *because data changed*, whoever changed it, and nobody waits for it, like a price drop sending pushes.
+- **Scheduled (cron):** work that depends on time, not on users, like choosing the brand of the day at 06:00.
+- **Realtime (WebSocket):** the server must push to clients that are already connected, in under a second, like viewer counts and live price drops on an open perfume.
+
+| Function / service | Region | Trigger | What it does |
+|---|---|---|---|
+| `api` | `europe-southwest1` (Madrid) | HTTPS request | Ratings (`GET`/`POST`/`DELETE /perfumes/{id}/rating`), `POST /donations` (creates the Stripe Checkout session) and `GET /health` |
+| `nearbyStores` | `europe-southwest1` | Callable (HTTPS, App Check enforced) | The 5 closest perfume shops to a position (geohash cells) |
+| `stripeWebhook` | `europe-southwest1` | HTTPS request from Stripe | Checks the signature and marks the order as paid and the user as supporter, in a transaction |
+| `onPerfumePriceDrop` | `europe-west1` (Belgium) | Firestore: `perfumes/{id}` updated | Detects a lower best price, saves alerts, sends FCM pushes and calls `/publish` on the WebSocket server |
+| `brandOfDay` | `europe-west1` | Cloud Scheduler, `0 6 * * *` Europe/Madrid | Picks the brand of the day and writes `highlights/today` |
+| `stopBilling` | `europe-southwest1` | Pub/Sub topic `budget-alerts` | Detaches billing when the budget is exceeded (see [Cost safeguards](#cost-safeguards)) |
+| `perfuvia-ws` | `europe-southwest1` (Cloud Run) | WebSocket + HTTP | Live viewer counts and price drops per perfume (see [`server/README.md`](server/README.md)) |
+| Cloud Firestore | `eur3` (Europe multi-region) | — | Catalog, profiles, vaults, wishlists, ratings, orders |
+| Wikipedia | — | HTTP from the client | Summary of the brand of the day (`lib/services/wikipedia_service.dart`) |
+
+## Serverless (FaaS) vs alternatives
+
+| | Cloud Functions for Firebase (2nd gen) | AWS Lambda | Supabase Edge Functions |
+|---|---|---|---|
+| Pricing | Pay per invocation, CPU and memory time; the Blaze plan includes a monthly free tier (2M invocations) | Pay per request and GB-second; free tier of 1M requests per month | Included invocations per plan (500k on the free plan), then pay per invocation |
+| Cold starts | Seconds for Python, because each function is a Cloud Run container. `min_instances=0` keeps it at zero cost when idle | Usually shorter for Python; provisioned concurrency removes them, but costs extra | Very short (Deno isolates, not containers) |
+| Firestore integration | Native: Firestore, Auth, Pub/Sub and Scheduler triggers, and the Admin SDK with no credentials to manage | No Firestore; it would need DynamoDB or calls to Google APIs with a service-account key | No Firestore; built around Postgres (database webhooks) |
+| Languages | Node.js and Python with the Firebase CLI | Many runtimes, plus custom ones | TypeScript / JavaScript (Deno) |
+
+**Why Firebase.** The app already used Firestore, Auth, App Check and Hosting. A Firestore trigger (`onPerfumePriceDrop`) and a scheduled function (`brandOfDay`) are a decorator away, with no extra service or IAM wiring. One CLI deploys rules, functions and hosting. Usage this small fits inside the Blaze free tier, and the [cost safeguards](#cost-safeguards) cap the rest.
+
+**Limits we hit.**
+
+- **Regions.** Madrid (`europe-southwest1`) has no Cloud Scheduler, so `brandOfDay` runs in `europe-west1`. Firestore triggers run in `europe-west1` too, the region Firebase recommends for the `eur3` database. The HTTP functions stay in Madrid, closest to the users.
+- **Scaling is capped on purpose.** `max_instances` is 3 for `nearbyStores`, 2 for `api` (40 requests at once each), 2 for `stripeWebhook` and `onPerfumePriceDrop`, and 1 for `brandOfDay` and `stopBilling`. Traffic above that waits or gets a 429 instead of multiplying the bill.
+- **State in memory is per instance.** Rate limits and the known-perfume cache live in each instance, so they are approximate.
+- **Cold starts** of a few seconds on the first call after idle time.
+
 ## Architecture
 
 ```
@@ -50,9 +138,11 @@ lib/
   utils/               validators.dart, search_normalizer.dart,
                        distance_format.dart
                        (pure functions, no Flutter or Firebase)
-functions/             Cloud Function nearbyStores (Python)
-                       Cloud Function billing_guard.py
-                       Cloud Function rate_limit.py
+functions/             Cloud Functions (Python): nearbyStores, api, stripeWebhook,
+                       onPerfumePriceDrop, brandOfDay, stopBilling, and their tests
+server/                WebSocket server (Dart, Cloud Run)
+bruno/perfuvia-api/    Bruno collection for the api function
+experiments/           Load test and price-drop scripts
 tools/seeder/          Node script that bulk-loads the catalog into Firestore
 tools/stores/          Node scripts that geocode and load the shops
 ```
@@ -143,6 +233,22 @@ Notes on each one:
 | Perfume detail | **Reads once** | The perfume is read by id when the detail opens. Its data does not change while the user is looking at it. |
 | Profile | **Reads once** | Only the user edits the profile, from this same screen, so after a save the screen already has the new data. |
 
+## Document vs relational database
+
+**Why Firestore fits.** Most of what the app reads is one self-contained thing at a time. A perfume carries its notes pyramid, seasons and offers inside one document, a profile is one document, and a vault or wishlist is a small subcollection under its owner. Most screens are a single document read by id or a short page, and the price is per document read. Listeners (`snapshots()`) give the vault and the supporter badge real-time updates for free. The security rules decide access per document (`isUser(userId)`), so the app talks to the database directly with no API layer for most features.
+
+**Where the lack of SQL shows**, with the workaround used in this repo and what PostgreSQL would do:
+
+| Need | Firestore in this repo | PostgreSQL |
+|---|---|---|
+| **Aggregates** (average rating) | No server-side `AVG()` that updates as votes change. `ratings/{perfumeId}` stores `count` and `sum`, and the `api` function updates them together with the user's vote inside a transaction (`functions/api.py`), because two concurrent votes would otherwise lose one (see [Concurrency load test](#concurrency-load-test)) | `SELECT AVG(stars), COUNT(*) FROM votes WHERE perfume_id = $1`: always right, no denormalised counters |
+| **Joins** (wishlist with perfume name and photo) | No joins. Each `users/{uid}/wishlist/{perfumeId}` stores a copy of `name`, `brand` and `imageUrl` (`validWishlistItem` in `lib/firestore.rules`), and so do vault items. The list renders with one query, but a renamed perfume keeps its old name in existing wishlists | `SELECT ... FROM wishlist w JOIN perfumes p ON p.id = w.perfume_id`: one source of truth |
+| **Composite indexes** | Every filter + order combination needs a declared index: three for the catalog filters, plus a collection-group index on `wishlist.perfumeId` so `onPerfumePriceDrop` can find every user who wants a perfume (`firestore.indexes.json`). A missing index is a runtime error | The planner can combine indexes or scan; a missing index is slow, not an error |
+| **Text search** | Not supported: the search downloads `catalog/searchIndex` once and searches in memory | `ILIKE` or full-text search (`tsvector`) |
+| **Geo queries** | Geohash cells and an `in` query inside `nearbyStores` | PostGIS `ST_DWithin` |
+
+**Trade-off.** With PostgreSQL the average would be a plain `AVG()` and the duplicated fields would disappear, but plain Postgres has no client listeners and no per-document rules: every read would go through an API that checks permissions, and real-time updates would need extra infrastructure. Supabase adds Realtime and row-level security on top of Postgres, but moving to it would mean rewriting the data layer, the rules and the functions.
+
 ## Location: GPS, network and the fused provider
 
 A phone can work out where it is in three ways, and they trade accuracy for speed and battery:
@@ -209,6 +315,80 @@ firebase deploy --only hosting
 `firebase.json` publishes `build/web` and rewrites every path to `/index.html`, so a go_router URL such as `/explore/detail/<id>` survives a page reload. It also sends security headers (HSTS, `X-Frame-Options: DENY`, `nosniff`, and a `Permissions-Policy` that only allows location and camera for the app itself).
 
 A new domain also has to be added in three other places, or sign-in and the shop search fail only on that domain: Authentication > Authorized domains, the reCAPTCHA Enterprise key used by App Check, and the website restrictions of the web API key in Google Cloud.
+
+## Deployment
+
+Every piece deploys on its own. Run these from the project root (the Python virtual environment must exist in `functions/venv`; see [Getting started](#getting-started)).
+
+**Security rules and indexes**
+
+```powershell
+firebase deploy --only firestore:rules
+firebase deploy --only firestore:indexes
+```
+
+**Cloud Functions**, one at a time:
+
+| Function | Region | Command |
+|---|---|---|
+| `nearbyStores` | `europe-southwest1` | `firebase deploy --only functions:nearbyStores` |
+| `api` | `europe-southwest1` | `firebase deploy --only functions:api` |
+| `stripeWebhook` | `europe-southwest1` | `firebase deploy --only functions:stripeWebhook` |
+| `stopBilling` | `europe-southwest1` | `firebase deploy --only functions:stopBilling` |
+| `onPerfumePriceDrop` | `europe-west1` | `firebase deploy --only functions:onPerfumePriceDrop` |
+| `brandOfDay` | `europe-west1` | `firebase deploy --only functions:brandOfDay` |
+
+The region is set in each function's decorator, not on the command line. The first deploy of a Firestore trigger can fail while Eventarc permissions propagate; wait a minute or two and run it again.
+
+**Stripe secrets** (Secret Manager; the CLI asks for the value):
+
+```powershell
+firebase functions:secrets:set STRIPE_SECRET_KEY
+firebase functions:secrets:set STRIPE_WEBHOOK_SECRET
+```
+
+Then redeploy `api` and `stripeWebhook` so they pick up the new version.
+
+**WebSocket server (Cloud Run)**
+
+```powershell
+gcloud run deploy perfuvia-ws --source server --region europe-southwest1 --allow-unauthenticated --max-instances 1 --min-instances 0 --timeout 3600 --set-env-vars PUBLISH_SECRET=<secret>
+```
+
+The flags are explained in [`server/README.md`](server/README.md#deploy-cloud-run).
+
+**Connecting the price-drop trigger to the WebSocket server.** `onPerfumePriceDrop` reads two variables from `functions/.env` (git-ignored) at deploy time:
+
+```
+WS_PUBLISH_URL=https://perfuvia-ws-<hash>.europe-southwest1.run.app
+WS_PUBLISH_SECRET=<the same value as PUBLISH_SECRET>
+```
+
+Without them the trigger still saves alerts and sends pushes; it only skips the live update. Redeploy `onPerfumePriceDrop` after changing them. The same file can hold `API_REQUIRE_APP_CHECK=0` and `ALLOW_UNSAFE_MODE=1` for the load test: remove both before deploying `api` to production.
+
+**Web app with live updates.** The WebSocket URL is compiled into the app; without it the app works without live updates:
+
+```powershell
+flutter build web --release --dart-define=LIVE_WS_URL=wss://perfuvia-ws-<hash>.europe-southwest1.run.app/ws
+firebase deploy --only hosting
+```
+
+### Health checks and logs
+
+- **API:** `GET https://europe-southwest1-parfumdex.cloudfunctions.net/api/health` returns `{"status":"ok","time":...,"firestore":"ok"}`, or a 503 with `"status":"degraded"` if Firestore does not answer.
+- **WebSocket server:** `GET https://perfuvia-ws-<hash>.europe-southwest1.run.app/health` returns `{status, connections, rooms}`.
+
+```powershell
+curl.exe https://europe-southwest1-parfumdex.cloudfunctions.net/api/health
+```
+
+**Logs.** Every function writes one JSON line per request or event, with `severity`, status and timings and never tokens or request bodies, so Cloud Logging can filter them.
+
+- Firebase console → Functions → (function) → Logs, or Google Cloud console → Logging → Logs Explorer.
+- From the terminal: `firebase functions:log --only api` (or any other function name).
+- WebSocket server: Cloud Run → `perfuvia-ws` → Logs, or `gcloud run services logs read perfuvia-ws --region europe-southwest1`.
+
+Logs screenshot: docs/img/logs.png
 
 ## Cost safeguards
 
@@ -279,6 +459,20 @@ The full flow is a real test payment from the profile screen with the card
 `4242 4242 4242 4242` (accepted) or `4000 0000 0000 0002` (declined), any
 future date and any CVC.
 
+## Testing
+
+| What | Command | Covers |
+|---|---|---|
+| Cloud Functions (Python) | `cd functions; venv\Scripts\python -m unittest -v` | Pure logic of ratings, donations, price alerts, brand of the day and nearby search. No emulator needed |
+| WebSocket server (Dart) | `cd server; dart test` | Message protocol and rooms |
+| Flutter app | `flutter test` (and `flutter analyze`) | Distance ranking and catalog list helpers |
+
+**API by hand: Bruno.** [`bruno/perfuvia-api/`](bruno/perfuvia-api/README.md) is a [Bruno](https://www.usebruno.com/) collection with every route of `api`, including a 400 (`{"stars":7}`) and a 401 (no token), each with a test on the expected status. Its README explains how to get a session token and an App Check debug token.
+
+**Concurrency.** The [load test](experiments/load_test/README.md) sends 50 simultaneous votes on one perfume, with and without a transaction (see [Concurrency load test](#concurrency-load-test)). [`experiments/price_drop/`](experiments/price_drop/README.md) lowers a price to fire `onPerfumePriceDrop` end to end.
+
+**Security review.** The Claude Code subagent [`.claude/agents/lying-client-reviewer.md`](.claude/agents/lying-client-reviewer.md) reviews the functions, the rules and the WebSocket server by asking "what if the client lies?". Its latest report is [`docs/security-review.md`](docs/security-review.md): what is protected, with file and line, and the accepted risks listed under [Known limitations](#known-limitations).
+
 ## Getting started
 
 ### Prerequisites
@@ -343,7 +537,7 @@ flutter test
 cd functions && venv\Scripts\python -m unittest -v
 ```
 
-The concurrency test of the ratings API is in `experiments/load_test/` (see [Concurrency load test](#concurrency-load-test)).
+The WebSocket server tests, the Bruno collection, the load test and the security review are described in [Testing](#testing).
 
 ## Using the app
 
@@ -370,6 +564,18 @@ The concurrency test of the ratings API is in `experiments/load_test/` (see [Con
 - iOS is not configured.
 - Opening hours of the nearby shops come from OpenStreetMap as a typical week, so public holidays and seasonal changes are not reflected, and a slot that crosses midnight is not detected as open.
 - The map uses the public OpenStreetMap tile server, which is not meant for production traffic.
+- **Push notifications are Android only.** The web app does not register devices, so on web a price drop is only seen live, through the WebSocket, while that perfume is open.
+- **The WebSocket server runs as a single instance** (`--max-instances 1`), because rooms live in memory. It allows 500 connections in total, with no per-IP cap and no per-connection message limit, so one script could fill it or inflate a viewer count. Listeners are not authenticated; they only receive public data.
+- **Public `GET` routes of `api` are not cached.** `GET /perfumes/{id}/rating` and `GET /health` need no session, and each call costs one Firestore read; only `max_instances` bounds them.
+- **The API URL is compiled into the app** (`lib/config/api_config.dart`). Moving the function to another region or project needs a new build, or `--dart-define=API_BASE_URL`.
+- **Stripe is in test mode.** No real money moves; going live needs live keys, a live webhook and Stripe account verification.
+- **Rate limits are per instance and in memory**, so the real cap is up to the limit times `max_instances`, and it resets when an instance restarts.
+- **App Check on `api` can be turned off** with `API_REQUIRE_APP_CHECK=0` in `functions/.env` (for the load test). Deploying with that value would leave writes protected only by the session token.
+- **Ratings are hidden below 10 votes,** so most perfumes show "few ratings yet" until the catalog has more users.
+- **The brand summary depends on Wikipedia,** called from the client. If it is down or has no article for a brand, the card shows no text.
+- **Revoked sessions keep working until the token expires** (up to an hour), because the API does not check revocation.
+- **Cold starts.** The first call to a function after idle time takes a few seconds (`min_instances=0` everywhere, to keep idle cost at zero).
+- The remaining findings of the security review, with proposed fixes, are in [`docs/security-review.md`](docs/security-review.md).
 
 ## License
 
