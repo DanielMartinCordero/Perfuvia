@@ -1,0 +1,34 @@
+meta {
+  name: Donate 5 EUR
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/donations
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{idToken}}
+  X-Firebase-AppCheck: {{appCheckToken}}
+}
+
+body:json {
+  {"amountEur": 5}
+}
+
+tests {
+  test("status is 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("returns a Stripe Checkout URL", function () {
+    expect(res.getBody().url).to.match(/^https:\/\/checkout\.stripe\.com\//);
+  });
+}
+
+docs {
+  Crea una sesión de Stripe Checkout (modo prueba) y devuelve su URL. Solo se aceptan 2, 5 o 10.
+}

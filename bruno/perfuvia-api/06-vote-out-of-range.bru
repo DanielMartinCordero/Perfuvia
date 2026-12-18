@@ -1,0 +1,30 @@
+meta {
+  name: Vote out of range (400)
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/perfumes/{{perfumeId}}/rating
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{idToken}}
+  X-Firebase-AppCheck: {{appCheckToken}}
+}
+
+body:json {
+  {"stars": 7}
+}
+
+tests {
+  test("status is 400", function () {
+    expect(res.getStatus()).to.equal(400);
+  });
+}
+
+docs {
+  7 estrellas: el servidor solo acepta enteros de 1 a 5, así que responde 400.
+}

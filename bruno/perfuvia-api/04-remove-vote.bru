@@ -1,0 +1,26 @@
+meta {
+  name: Remove vote
+  type: http
+  seq: 4
+}
+
+delete {
+  url: {{baseUrl}}/perfumes/{{perfumeId}}/rating
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{idToken}}
+  X-Firebase-AppCheck: {{appCheckToken}}
+}
+
+tests {
+  test("status is 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  Retira mi voto. Si no había voto no cambia nada y también da 200.
+}
