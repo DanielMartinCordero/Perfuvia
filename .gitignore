@@ -13,6 +13,9 @@ ios/Runner/GoogleService-Info.plist
 macos/Runner/GoogleService-Info.plist
 firebase_options.dart
 
+# --- Valores de --dart-define-from-file (se copia del .example) ---
+config/dart_defines.json
+
 # --- Caché local de Firebase CLI ---
 .firebase/
 
