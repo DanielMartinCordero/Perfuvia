@@ -40,7 +40,7 @@ flowchart LR
     SCHED["Cloud Scheduler<br/>06:00 Madrid"]
     BOD["brandOfDay<br/>scheduled function"]
     FCM["Firebase Cloud Messaging"]
-    WS["perfuvia-ws<br/>WebSocket server (Cloud Run)"]
+    WS["perfuvia-live<br/>WebSocket server (Cloud Run)"]
   end
 
   WIKI["Wikipedia REST API"]
@@ -87,7 +87,7 @@ When each model fits:
 | `onPerfumePriceDrop` | `europe-west1` (Belgium) | Firestore: `perfumes/{id}` updated | Detects a lower best price, saves alerts, sends FCM pushes and calls `/publish` on the WebSocket server |
 | `brandOfDay` | `europe-west1` | Cloud Scheduler, `0 6 * * *` Europe/Madrid | Picks the brand of the day and writes `highlights/today` |
 | `stopBilling` | `europe-southwest1` | Pub/Sub topic `budget-alerts` | Detaches billing when the budget is exceeded (see [Cost safeguards](#cost-safeguards)) |
-| `perfuvia-ws` | `europe-southwest1` (Cloud Run) | WebSocket + HTTP | Live viewer counts and price drops per perfume (see [`server/README.md`](server/README.md)) |
+| `perfuvia-live` | `europe-southwest1` (Cloud Run) | WebSocket + HTTP | Live viewer counts and price drops per perfume (see [`server/README.md`](server/README.md)) |
 | Cloud Firestore | `eur3` (Europe multi-region) | — | Catalog, profiles, vaults, wishlists, ratings, orders |
 | Wikipedia | — | HTTP from the client | Summary of the brand of the day (`lib/services/wikipedia_service.dart`) |
 
@@ -169,6 +169,21 @@ tools/stores/          Node scripts that geocode and load the shops
 - **Location is asked for only on tap,** never when a detail opens. The result is cached in memory for 30 minutes and shared by every perfume detail; the refresh button searches again. The device position is never stored: only a rounded area (2 decimals, about 1 km) is saved in the user's own profile, so the next search can fall back to it, and the profile has a button to delete it.
 - **OpenStreetMap tiles** are requested with the app's package name as user agent (`userAgentPackageName`), as their tile usage policy requires, and the attribution is always visible under the map. The public tile server is meant for light use; before a public release the tiles will move to a commercial provider (MapTiler).
 
+## Dart functions as values
+
+Where each use of functions as values is in the app:
+
+| Concept | File | Symbol |
+|---|---|---|
+| Own function `typedef` | `lib/widgets/catalog/brand_of_day_card.dart` | `typedef PerfumeTapCallback = void Function(Perfume perfume)` |
+| Callback from parent to child | `lib/screens/explore_screen.dart` → `lib/widgets/catalog/brand_of_day_card.dart` | `ExploreScreen` passes `onPerfumeTap: (Perfume perfume) => context.go(...)` to `BrandOfDayCard`, which passes it on to `_BrandPerfumeRow` as `onTap`. The card does not know how to navigate; the screen decides |
+| `map` | `lib/models/perfume.dart`, `lib/services/highlights_service.dart` | `Perfume.fromFirestore` turns the raw offers into `RetailOffer`s; `getPerfumesOfBrand` turns each Firestore document into a `Perfume` |
+| `where` | `lib/models/perfume.dart`, `lib/services/live_service.dart` | `bestOffer` keeps only offers in stock; `watchPerfume` keeps only the events of one perfume |
+| `fold` | `lib/utils/perfume_lists.dart` | `lowestPrice`: cheapest in-stock price of the brand row ("desde X €") |
+| `sort` with a function | `lib/utils/perfume_lists.dart` | `prepareBrandRow`: `withImage.sort(compareBy((p) => p.name.toLowerCase()))` |
+| Closure that captures state | `lib/utils/perfume_lists.dart` | `compareBy(key)` returns a comparator that remembers `key` after `compareBy` has returned |
+
+Tests: `test/perfume_lists_test.dart`.
 ## Data model
 
 | Path | Contents | Access (see `lib/firestore.rules`) |
@@ -308,7 +323,7 @@ Each bottle in the vault can carry a photo taken by its owner. It is added from 
 The web app is live at **[perfuvia.com](https://perfuvia.com)**, served by Firebase Hosting with a custom domain (`www.perfuvia.com` redirects to it, and `parfumdex.web.app` serves the same build).
 
 ```bash
-flutter build web --release
+flutter build web --release --dart-define-from-file=config/dart_defines.json
 firebase deploy --only hosting
 ```
 
@@ -352,7 +367,7 @@ Then redeploy `api` and `stripeWebhook` so they pick up the new version.
 **WebSocket server (Cloud Run)**
 
 ```powershell
-gcloud run deploy perfuvia-ws --source server --region europe-southwest1 --allow-unauthenticated --max-instances 1 --min-instances 0 --timeout 3600 --set-env-vars PUBLISH_SECRET=<secret>
+gcloud run deploy perfuvia-live --source server --region europe-southwest1 --allow-unauthenticated --max-instances 1 --min-instances 0 --timeout 3600 --set-env-vars PUBLISH_SECRET=<secret>
 ```
 
 The flags are explained in [`server/README.md`](server/README.md#deploy-cloud-run).
@@ -360,23 +375,23 @@ The flags are explained in [`server/README.md`](server/README.md#deploy-cloud-ru
 **Connecting the price-drop trigger to the WebSocket server.** `onPerfumePriceDrop` reads two variables from `functions/.env` (git-ignored) at deploy time:
 
 ```
-WS_PUBLISH_URL=https://perfuvia-ws-<hash>.europe-southwest1.run.app
+WS_PUBLISH_URL=https://perfuvia-live-<hash>.europe-southwest1.run.app
 WS_PUBLISH_SECRET=<the same value as PUBLISH_SECRET>
 ```
 
 Without them the trigger still saves alerts and sends pushes; it only skips the live update. Redeploy `onPerfumePriceDrop` after changing them. The same file can hold `API_REQUIRE_APP_CHECK=0` and `ALLOW_UNSAFE_MODE=1` for the load test: remove both before deploying `api` to production.
 
-**Web app with live updates.** The WebSocket URL is compiled into the app; without it the app works without live updates:
+**Web app with live updates.** The WebSocket URL (`LIVE_WS_URL`) comes from `config/dart_defines.json`; without it the app works without live updates:
 
 ```powershell
-flutter build web --release --dart-define=LIVE_WS_URL=wss://perfuvia-ws-<hash>.europe-southwest1.run.app/ws
+flutter build web --release --dart-define-from-file=config/dart_defines.json
 firebase deploy --only hosting
 ```
 
 ### Health checks and logs
 
 - **API:** `GET https://europe-southwest1-parfumdex.cloudfunctions.net/api/health` returns `{"status":"ok","time":...,"firestore":"ok"}`, or a 503 with `"status":"degraded"` if Firestore does not answer.
-- **WebSocket server:** `GET https://perfuvia-ws-<hash>.europe-southwest1.run.app/health` returns `{status, connections, rooms}`.
+- **WebSocket server:** `GET https://perfuvia-live-<hash>.europe-southwest1.run.app/health` returns `{status, connections, rooms}`.
 
 ```powershell
 curl.exe https://europe-southwest1-parfumdex.cloudfunctions.net/api/health
@@ -386,9 +401,7 @@ curl.exe https://europe-southwest1-parfumdex.cloudfunctions.net/api/health
 
 - Firebase console → Functions → (function) → Logs, or Google Cloud console → Logging → Logs Explorer.
 - From the terminal: `firebase functions:log --only api` (or any other function name).
-- WebSocket server: Cloud Run → `perfuvia-ws` → Logs, or `gcloud run services logs read perfuvia-ws --region europe-southwest1`.
-
-Logs screenshot: docs/img/logs.png
+- WebSocket server: Cloud Run → `perfuvia-live` → Logs, or `gcloud run services logs read perfuvia-live --region europe-southwest1`.
 
 ## Cost safeguards
 
@@ -512,21 +525,33 @@ Choose one:
 
 ### 3. Run
 
+No URL is written in the code: the API, Wikipedia and WebSocket addresses come from `config/dart_defines.json` at build time. Copy the example once (it already holds the public production values) and pass the file on every run:
+
 ```bash
+cp config/dart_defines.example.json config/dart_defines.json   # Windows: copy config\dart_defines.example.json config\dart_defines.json
+
 # Web
-flutter run -d chrome
+flutter run -d chrome --dart-define-from-file=config/dart_defines.json
 
 # Android: start an emulator, then run
 flutter emulators
 flutter emulators --launch <emulator_id>
-flutter run
+flutter run --dart-define-from-file=config/dart_defines.json
 ```
+
+| Key | What it is | If it is empty |
+|---|---|---|
+| `API_BASE_URL` | The `api` Cloud Function | Voting and donating show "Falta la dirección de la API" |
+| `WIKIPEDIA_BASE_URL` | Wikipedia REST API, `{lang}` is replaced by `es` or `en` | The brand of the day shows no summary |
+| `LIVE_WS_URL` | The WebSocket server | No live viewers or live price drops |
+
+`config/dart_defines.json` is git-ignored so each developer can point at their own backend (for example the emulator) without touching the code.
 
 If you change flow-level code (sign-up, navigation) while running, do a full restart; hot reload does not always apply it.
 
-App Check is enforced by the `nearbyStores` function, and reCAPTCHA Enterprise does not issue valid tokens on localhost. For web debug runs, register a debug token once in Firebase console > App Check > (web app) > Manage debug tokens and pass it on every run: `flutter run -d chrome --dart-define=APPCHECK_DEBUG_TOKEN=<token>`. On Android debug builds the SDK prints its own debug token in Logcat the first time; register that one for the Android app.
+App Check is enforced by the `nearbyStores` function, and reCAPTCHA Enterprise does not issue valid tokens on localhost. For web debug runs, register a debug token once in Firebase console > App Check > (web app) > Manage debug tokens and pass it on every run: `flutter run -d chrome --dart-define-from-file=config/dart_defines.json --dart-define=APPCHECK_DEBUG_TOKEN=<token>`. On Android debug builds the SDK prints its own debug token in Logcat the first time; register that one for the Android app.
 
-Voting on perfumes goes through the `api` HTTP function. Its URL is set in `lib/config/api_config.dart` (`https://europe-southwest1-parfumdex.cloudfunctions.net/api`); to point at another one, such as the emulator, override it with `--dart-define=API_BASE_URL=<url>`.
+Voting on perfumes goes through the `api` HTTP function at `API_BASE_URL`; to use the emulator, set it to `http://127.0.0.1:5001/parfumdex/europe-southwest1/api` in `config/dart_defines.json`.
 
 ### 4. Check
 
@@ -567,12 +592,12 @@ The WebSocket server tests, the Bruno collection, the load test and the security
 - **Push notifications are Android only.** The web app does not register devices, so on web a price drop is only seen live, through the WebSocket, while that perfume is open.
 - **The WebSocket server runs as a single instance** (`--max-instances 1`), because rooms live in memory. It allows 500 connections in total, with no per-IP cap and no per-connection message limit, so one script could fill it or inflate a viewer count. Listeners are not authenticated; they only receive public data.
 - **Public `GET` routes of `api` are not cached.** `GET /perfumes/{id}/rating` and `GET /health` need no session, and each call costs one Firestore read; only `max_instances` bounds them.
-- **The API URL is compiled into the app** (`lib/config/api_config.dart`). Moving the function to another region or project needs a new build, or `--dart-define=API_BASE_URL`.
+- **The API URL is fixed at build time** (`API_BASE_URL` in `config/dart_defines.json`). Moving the function to another region or project needs a new build.
 - **Stripe is in test mode.** No real money moves; going live needs live keys, a live webhook and Stripe account verification.
 - **Rate limits are per instance and in memory**, so the real cap is up to the limit times `max_instances`, and it resets when an instance restarts.
 - **App Check on `api` can be turned off** with `API_REQUIRE_APP_CHECK=0` in `functions/.env` (for the load test). Deploying with that value would leave writes protected only by the session token.
 - **Ratings are hidden below 10 votes,** so most perfumes show "few ratings yet" until the catalog has more users.
-- **The brand summary depends on Wikipedia,** called from the client. If it is down or has no article for a brand, the card shows no text.
+- **The brand summary depends on Wikipedia,** called from the client. If it has no article for a brand, the card says so; if it is down, the card retries once and then shows an error with a **Reintentar** button.
 - **Revoked sessions keep working until the token expires** (up to an hour), because the API does not check revocation.
 - **Cold starts.** The first call to a function after idle time takes a few seconds (`min_instances=0` everywhere, to keep idle cost at zero).
 - The remaining findings of the security review, with proposed fixes, are in [`docs/security-review.md`](docs/security-review.md).
