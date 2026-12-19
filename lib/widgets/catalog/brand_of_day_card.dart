@@ -15,18 +15,19 @@ import '../../utils/price_format.dart';
 /// `void Function(Perfume) onPerfumeTap`.
 typedef PerfumeTapCallback = void Function(Perfume perfume);
 
-/// Lo que necesita la tarjeta, cargado de una vez.
+/// Lo que necesita la tarjeta de Firestore, cargado de una vez. El resumen
+/// de Wikipedia va aparte, con sus propios estados (cargando, vacío, error).
 class _BrandOfDayData {
   final BrandHighlight highlight;
-  final WikiSummary? summary; // null: sin texto de Wikipedia
   final List<Perfume> perfumes;
 
-  const _BrandOfDayData(this.highlight, this.summary, this.perfumes);
+  const _BrandOfDayData(this.highlight, this.perfumes);
 }
 
 /// Tarjeta "Marca del día" de arriba del catálogo: la marca que eligió la
 /// función programada brandOfDay, su resumen de Wikipedia y una fila con
-/// sus perfumes. Si no hay marca del día (o falla), no ocupa nada.
+/// sus perfumes. Si no hay marca del día (o falla Firestore), no ocupa
+/// nada; el resumen de Wikipedia enseña sus estados dentro de la tarjeta.
 class BrandOfDayCard extends StatefulWidget {
   const BrandOfDayCard({
     super.key,
@@ -48,23 +49,23 @@ class _BrandOfDayCardState extends State<BrandOfDayCard> {
   // scroll) volvería a leer Firestore y a llamar a Wikipedia
   late final Future<_BrandOfDayData?> _future = _load();
 
+  // Resumen de Wikipedia. Se pide al conocer la marca; "Reintentar" lo
+  // vuelve a pedir
+  Future<WikiSummary?>? _summary;
+
   Future<_BrandOfDayData?> _load() async {
     final BrandHighlight? highlight = await _highlights.getBrandOfDay();
     if (highlight == null) return null;
 
-    // Wikipedia y los perfumes a la vez: no dependen el uno del otro.
     // Si falla la fila, la tarjeta sale igual, sin perfumes
-    final results = await Future.wait([
-      WikipediaService.instance.summaryFor(highlight.brand),
-      _highlights
-          .getPerfumesOfBrand(highlight.brand)
-          .catchError((Object e) => <Perfume>[]),
-    ]);
-    return _BrandOfDayData(
-      highlight,
-      results[0] as WikiSummary?,
-      prepareBrandRow(results[1] as List<Perfume>),
-    );
+    final List<Perfume> perfumes = await _highlights
+        .getPerfumesOfBrand(highlight.brand)
+        .catchError((Object e) => <Perfume>[]);
+    return _BrandOfDayData(highlight, prepareBrandRow(perfumes));
+  }
+
+  void _retrySummary(String brand) {
+    setState(() => _summary = WikipediaService.instance.summaryFor(brand));
   }
 
   @override
@@ -73,8 +74,9 @@ class _BrandOfDayCardState extends State<BrandOfDayCard> {
       future: _future,
       builder: (context, snapshot) {
         final data = snapshot.data;
-        // Cargando, error o sin marca del día: nada (sin hueco ni aviso)
+        // Sin marca del día (o falla Firestore): la tarjeta no ocupa nada
         if (data == null) return const SizedBox.shrink();
+        _summary ??= WikipediaService.instance.summaryFor(data.highlight.brand);
         return Padding(
           padding: EdgeInsets.fromLTRB(
             widget.sidePadding,
@@ -90,7 +92,6 @@ class _BrandOfDayCardState extends State<BrandOfDayCard> {
 
   Widget _buildCard(BuildContext context, _BrandOfDayData data) {
     final colors = context.colors;
-    final WikiSummary? summary = data.summary;
     final double? fromPrice = lowestPrice(data.perfumes);
 
     return Card(
@@ -107,15 +108,30 @@ class _BrandOfDayCardState extends State<BrandOfDayCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: _buildText(context, data, summary, fromPrice)),
-                if (summary?.thumbnailUrl != null) ...[
-                  const SizedBox(width: 12),
-                  _buildThumbnail(context, summary!.thumbnailUrl!),
-                ],
-              ],
+            FutureBuilder<WikiSummary?>(
+              future: _summary,
+              builder: (context, snapshot) {
+                final WikiSummary? summary = snapshot.data;
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildHeader(context, data, fromPrice),
+                          const SizedBox(height: 8),
+                          _buildSummary(context, data.highlight.brand, snapshot),
+                        ],
+                      ),
+                    ),
+                    if (summary?.thumbnailUrl != null) ...[
+                      const SizedBox(width: 12),
+                      _buildThumbnail(context, summary!.thumbnailUrl!),
+                    ],
+                  ],
+                );
+              },
             ),
             if (data.perfumes.isNotEmpty) ...[
               const SizedBox(height: 12),
@@ -130,14 +146,13 @@ class _BrandOfDayCardState extends State<BrandOfDayCard> {
     );
   }
 
-  Widget _buildText(
+  /// "MARCA DEL DÍA", el nombre y cuántos perfumes hay (de Firestore).
+  Widget _buildHeader(
     BuildContext context,
     _BrandOfDayData data,
-    WikiSummary? summary,
     double? fromPrice,
   ) {
     final colors = context.colors;
-    final String? pageUrl = summary?.pageUrl;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -168,30 +183,78 @@ class _BrandOfDayCardState extends State<BrandOfDayCard> {
             color: colors.onSurfaceVariant,
           ),
         ),
-        if (summary != null) ...[
-          const SizedBox(height: 8),
-          Text(
-            summary.extract,
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-            style: context.text.bodyMedium,
+      ],
+    );
+  }
+
+  /// El resumen de Wikipedia con sus cuatro estados: cargando, error (con
+  /// "Reintentar"), vacío (la marca no tiene artículo) y con datos.
+  Widget _buildSummary(
+    BuildContext context,
+    String brand,
+    AsyncSnapshot<WikiSummary?> snapshot,
+  ) {
+    final TextStyle? muted = context.text.bodyMedium?.copyWith(
+      color: context.colors.onSurfaceVariant,
+    );
+
+    if (snapshot.connectionState != ConnectionState.done) {
+      return Row(
+        children: [
+          const SizedBox.square(
+            dimension: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
           ),
-          // Wikipedia pide citar la fuente (licencia CC BY-SA)
+          const SizedBox(width: 8),
+          Text('Cargando información…', style: muted),
+        ],
+      );
+    }
+
+    if (snapshot.hasError) {
+      return Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        children: [
+          Text('No se pudo cargar la información', style: muted),
           TextButton(
-            style: TextButton.styleFrom(
-              padding: EdgeInsets.zero,
-              minimumSize: const Size(0, 36),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            onPressed: pageUrl == null
-                ? null
-                : () => launchUrl(
-                    Uri.parse(pageUrl),
-                    mode: LaunchMode.externalApplication,
-                  ),
-            child: const Text('Fuente: Wikipedia'),
+            onPressed: () => _retrySummary(brand),
+            child: const Text('Reintentar'),
           ),
         ],
+      );
+    }
+
+    final WikiSummary? summary = snapshot.data;
+    if (summary == null) {
+      return Text('Sin resumen disponible', style: muted);
+    }
+
+    final String? pageUrl = summary.pageUrl;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          summary.extract,
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          style: context.text.bodyMedium,
+        ),
+        // Wikipedia pide citar la fuente (licencia CC BY-SA)
+        TextButton(
+          style: TextButton.styleFrom(
+            padding: EdgeInsets.zero,
+            minimumSize: const Size(0, 36),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          onPressed: pageUrl == null
+              ? null
+              : () => launchUrl(
+                  Uri.parse(pageUrl),
+                  mode: LaunchMode.externalApplication,
+                ),
+          child: const Text('Fuente: Wikipedia'),
+        ),
       ],
     );
   }
