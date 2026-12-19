@@ -1,14 +1,14 @@
 /// Dirección de la API HTTP de Perfuvia (Cloud Function `api`).
 ///
-/// Es pública (como la de cualquier web), así que puede ir en el código: la
-/// API se protege con el token de sesión y App Check, no ocultando la URL.
-/// Para probar contra otra (p. ej. el emulador) se puede cambiar al ejecutar:
-///   `flutter run -d chrome --dart-define=API_BASE_URL=http://127.0.0.1:5001/parfumdex/europe-southwest1/api`
+/// No va escrita en el código: llega al compilar desde
+/// `config/dart_defines.json` (ver config/dart_defines.example.json):
+///   `flutter run --dart-define-from-file=config/dart_defines.json`
+/// Para probar contra otra (p. ej. el emulador) basta con cambiar
+/// API_BASE_URL en ese fichero.
+/// Vacía = votar y donar muestran "Falta la dirección de la API"; el resto
+/// de la app funciona igual (ver ApiClient).
 abstract final class ApiConfig {
-  static const baseUrl = String.fromEnvironment(
-    'API_BASE_URL',
-    defaultValue: 'https://europe-southwest1-parfumdex.cloudfunctions.net/api',
-  );
+  static const baseUrl = String.fromEnvironment('API_BASE_URL');
 
   /// Tiempo máximo de espera de cada petición.
   static const timeout = Duration(seconds: 8);

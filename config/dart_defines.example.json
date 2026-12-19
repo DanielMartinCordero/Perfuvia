@@ -1,0 +1,5 @@
+{
+  "API_BASE_URL": "https://europe-southwest1-parfumdex.cloudfunctions.net/api",
+  "WIKIPEDIA_BASE_URL": "https://{lang}.wikipedia.org",
+  "LIVE_WS_URL": "wss://perfuvia-live-328422734733.europe-southwest1.run.app/ws"
+}
