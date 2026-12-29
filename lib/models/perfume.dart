@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 
+import '../utils/note_labels.dart';
 import 'retail_offer.dart';
 import 'tare_info.dart';
 
@@ -33,12 +34,23 @@ class Perfume {
 
   bool get canBeWeighed => tareInfo != null;
 
-  // Hasta 3 notas sin repetir, priorizando las de corazón.
-  List<String> get mainNotes => <String>{
-    ...?notes['heart'],
-    ...?notes['top'],
-    ...?notes['base'],
-  }.take(3).toList();
+  // Hasta 3 notas sin repetir, priorizando las de corazón. En español
+  List<String> get mainNotes {
+    final Set<String> unique = {};          // sin repetidos
+    unique.addAll(notes['heart'] ?? []);    // primero, corazón
+    unique.addAll(notes['top'] ?? []);      // luego, salida
+    unique.addAll(notes['base'] ?? []);     // y fondo
+    final List<String> result = [];
+    for (final String note in unique.take(3)) {
+      result.add(noteLabel(note));          // traducida
+    }
+    return result;
+  }
+
+  // Notas de un nivel de la pirámide ('top', 'heart' o 'base') en español.
+  // El campo notes se queda en inglés, como en Firestore
+  List<String> noteLabels(String layer) =>
+      (notes[layer] ?? const <String>[]).map(noteLabel).toList();
 
   // Calcula los mililitros restantes basándose en el peso total en gramos.
   // Retorna `null` si este perfume no tiene datos de tara.
