@@ -25,9 +25,23 @@ import rate_limit
 # es lo que hace que detecte el kill switch de facturación.
 from billing_guard import stopBilling  # noqa: F401
 
-# Función HTTP de la rama lab/red-concurrence (catálogo por HTTP + JSON).
-# Se despliega aparte: firebase deploy --only functions:catalogoHttp
-from catalogo_http import catalogoHttp  # noqa: F401
+# API HTTP + JSON de valoraciones (api.py). Lleva sus propias opciones.
+# Se despliega con: firebase deploy --only functions:api
+from api import api  # noqa: F401
+
+# Marca del día (brand_of_day.py): función programada, cada día a las 06:00.
+# Se despliega con: firebase deploy --only functions:brandOfDay
+from brand_of_day import brandOfDay  # noqa: F401
+
+# Avisos de bajada de precio (price_alerts.py): trigger de Firestore que
+# salta al cambiar un perfume. Se despliega con:
+#   firebase deploy --only functions:onPerfumePriceDrop
+from price_alerts import onPerfumePriceDrop  # noqa: F401
+
+# Webhook de Stripe para las donaciones (donations.py). La creación del pago
+# va dentro de `api` (POST /donations). Se despliega con:
+#   firebase deploy --only functions:stripeWebhook
+from donations import stripeWebhook  # noqa: F401
 
 initialize_app()
 

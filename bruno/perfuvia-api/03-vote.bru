@@ -1,0 +1,30 @@
+meta {
+  name: Vote 4 stars
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/perfumes/{{perfumeId}}/rating
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{idToken}}
+  X-Firebase-AppCheck: {{appCheckToken}}
+}
+
+body:json {
+  {"stars": 4}
+}
+
+tests {
+  test("status is 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  Vota 4 estrellas (o cambia el voto). Cuenta registrada y App Check. Más de 5 votos por minuto da 429.
+}

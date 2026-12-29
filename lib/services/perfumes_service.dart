@@ -62,6 +62,20 @@ class PerfumesService {
     }
   }
 
+  // Varios perfumes por ID en una sola consulta (la usa la lista de deseos
+  // para enseñar el precio actual de cada uno). whereIn admite hasta 30 IDs
+  // y las reglas obligan a poner limit, así que se piden como mucho 30.
+  // Devuelve un mapa id -> perfume; los que ya no existan no aparecen.
+  Future<Map<String, Perfume>> getPerfumesBatch(List<String> ids) async {
+    if (ids.isEmpty) return {};
+    final List<String> firstIds = ids.take(30).toList();
+    final querySnapshot = await _perfumesRef
+        .where(FieldPath.documentId, whereIn: firstIds)
+        .limit(firstIds.length)
+        .get();
+    return {for (final doc in querySnapshot.docs) doc.id: doc.data()};
+  }
+
   Future<Perfume?> getPerfumeById(String perfumeId) async {
     try {
       // Optimizamos la lectura: al saber el ID del documento, accedemos directamente

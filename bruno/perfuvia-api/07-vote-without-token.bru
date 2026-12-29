@@ -1,0 +1,25 @@
+meta {
+  name: Vote without token (401)
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{baseUrl}}/perfumes/{{perfumeId}}/rating
+  body: json
+  auth: none
+}
+
+body:json {
+  {"stars": 4}
+}
+
+tests {
+  test("status is 401", function () {
+    expect(res.getStatus()).to.equal(401);
+  });
+}
+
+docs {
+  Sin Authorization ni App Check: el servidor responde 401 antes de leer el cuerpo.
+}

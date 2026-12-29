@@ -1,5 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:perfuvia/services/auth_service.dart';
@@ -8,6 +10,7 @@ import 'firebase_options.dart';
 import 'routes/app_routes.dart';
 import 'services/app_check_services/app_check_service.dart';
 import 'services/preferences_service.dart';
+import 'services/push_service.dart';
 import 'theme/app_theme.dart';
 import 'theme/theme_controller.dart';
 
@@ -20,6 +23,10 @@ Future<void> main() async {
   // 2. Servicios que la app necesita antes de pintar nada.
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   await AppCheckService.init(); // antes de cualquier lectura de Firestore
+  // Push con la app cerrada (solo móvil; en web no se usan)
+  if (!kIsWeb) {
+    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+  }
   await PreferencesService.init();
   ThemeController.instance.load(); // tema guardado (sistema, claro u oscuro)
 
@@ -52,6 +59,8 @@ class PerfuviaApp extends StatelessWidget {
         title: 'Perfuvia',
         debugShowCheckedModeBanner: false, // Quita la banda roja de "DEBUG"
         routerConfig: AppRoutes.appRouter,
+        // Para enseñar los avisos de bajada de precio con la app abierta
+        scaffoldMessengerKey: PushService.instance.messengerKey,
         theme: AppTheme.light,
         darkTheme: AppTheme.dark,
         themeMode: ThemeController.instance.mode,

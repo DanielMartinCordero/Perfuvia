@@ -1,0 +1,21 @@
+meta {
+  name: Get rating
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/perfumes/{{perfumeId}}/rating
+  body: none
+  auth: none
+}
+
+tests {
+  test("status is 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  Media y número de votos de un perfume. Público. Con menos de 10 votos average y count vienen a null.
+}

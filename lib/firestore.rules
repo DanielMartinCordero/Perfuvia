@@ -44,6 +44,30 @@ service cloud.firestore {
 
     // stores: sin bloque = denegado. Solo la lee la Cloud Function (Admin SDK).
 
+    // ---------- Destacados (marca del día) ----------
+    // highlights/today lo escribe la función programada brandOfDay (Admin
+    // SDK). Lo puede leer cualquiera, también sin sesión; no se lista.
+    match /highlights/{docId} {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // ---------- Valoraciones ----------
+    // Agregado {count, sum} por perfume: lo puede leer cualquiera (la media
+    // es pública). Solo escribe la Cloud Function `api` (Admin SDK), dentro
+    // de una transacción, para que no se pierdan votos.
+    match /ratings/{perfumeId} {
+      allow get: if true;
+      allow list: if smallList(50);
+      allow write: if false;
+
+      // Voto de cada usuario: solo lo ve su dueño (para marcar sus estrellas).
+      match /votes/{voterId} {
+        allow get: if isUser(voterId);
+        allow list, write: if false;
+      }
+    }
+
     // ---------- Usernames ----------
     // Un usuario = un handle. El handle y el perfil se crean juntos y se
     // borran juntos (mismo batch), así nadie puede acaparar nombres.
@@ -68,7 +92,9 @@ service cloud.firestore {
       return d.keys().hasOnly([
           'email', 'displayName', 'username', 'isPublic', 'createdAt',
           'genre', 'birthYear', 'scentPreference',
-          'lastSearchLocation', 'lastSearchAt', 'lastSearchArea'])
+          'lastSearchLocation', 'lastSearchAt', 'lastSearchArea',
+          // Insignia de mecenas: solo la escribe el webhook de Stripe
+          'supporter', 'supportedAt'])
         && d.displayName is string && d.displayName.size() <= 50
         && d.username is string && d.username.matches('^[a-z0-9]{3,30}$')
         && optString(d, 'email', 254)
@@ -86,6 +112,16 @@ service cloud.firestore {
         && optString(d, 'lastSearchArea', 100);
     }
 
+    // ---------- Pedidos de donación ----------
+    // Los crea la API y los actualiza el webhook de Stripe (Admin SDK). Cada
+    // usuario solo ve los suyos: list exige filtrar por su uid.
+    match /orders/{orderId} {
+      allow get: if isRegistered() && resource.data.uid == request.auth.uid;
+      allow list: if isRegistered() && smallList(20)
+        && resource.data.uid == request.auth.uid;
+      allow write: if false;
+    }
+
     match /users/{userId} {
       allow get: if isUser(userId);
       allow list: if false;
@@ -94,6 +130,8 @@ service cloud.firestore {
       // a nombre del mismo usuario (getAfter mira el estado final).
       allow create: if isUser(userId)
         && validProfile(request.resource.data)
+        && !('supporter' in request.resource.data)
+        && !('supportedAt' in request.resource.data)
         && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == request.auth.uid;
 
       // El username y la fecha de alta no se pueden cambiar editando el
@@ -101,7 +139,10 @@ service cloud.firestore {
       allow update: if isUser(userId)
         && validProfile(request.resource.data)
         && request.resource.data.username == resource.data.username
-        && request.resource.data.createdAt == resource.data.createdAt;
+        && request.resource.data.createdAt == resource.data.createdAt
+        // La insignia no se puede poner, quitar ni cambiar desde la app
+        && request.resource.data.get('supporter', null) == resource.data.get('supporter', null)
+        && request.resource.data.get('supportedAt', null) == resource.data.get('supportedAt', null);
 
       // Borrar el perfil obliga a liberar su handle en el mismo batch: no
       // pueden quedar handles reservados sin perfil.
@@ -150,6 +191,84 @@ service cloud.firestore {
           && request.resource.data.addedAt == resource.data.addedAt;
 
         allow delete: if isUser(userId);
+      }
+
+      // ---------- Lista de deseos ----------
+      // El ID del documento es el ID del perfume: no puede haber duplicados.
+      // lastNotifiedPrice lo escribe solo la Cloud Function (Admin SDK, que
+      // no pasa por estas reglas) para no repetir avisos: la app no puede
+      // crearlo ni cambiarlo.
+      match /wishlist/{perfumeId} {
+        function validWishlistItem(d, docId) {
+          return d.perfumeId == docId
+            && docId.size() <= 100
+            && d.name is string && d.name.size() <= 200
+            && d.brand is string && d.brand.size() <= 100
+            && d.imageUrl is string && d.imageUrl.size() <= 500
+            // Precio objetivo opcional: null o un número mayor que 0
+            // (Validators.maxTargetPrice como máximo)
+            && (!('targetPrice' in d) || d.targetPrice == null
+                || (d.targetPrice is number && d.targetPrice > 0
+                    && d.targetPrice <= 2000))
+            && d.addedAt is timestamp;
+        }
+
+        allow get: if isUser(userId);
+        // WishlistService.watchAll pide como mucho 30 (maxItems)
+        allow list: if isUser(userId) && smallList(30);
+
+        // Al crear no se acepta lastNotifiedPrice, y la fecha tiene que ser
+        // la del servidor (FieldValue.serverTimestamp()).
+        allow create: if isUser(userId)
+          && request.resource.data.keys().hasOnly([
+              'perfumeId', 'name', 'brand', 'imageUrl', 'targetPrice', 'addedAt'])
+          && validWishlistItem(request.resource.data, perfumeId)
+          && request.resource.data.addedAt == request.time;
+
+        // Al editar (cambiar el precio objetivo) el resto no puede cambiar.
+        // lastNotifiedPrice puede existir porque lo puso el servidor, pero
+        // tiene que quedarse como estaba (o seguir sin existir).
+        allow update: if isUser(userId)
+          && request.resource.data.keys().hasOnly([
+              'perfumeId', 'name', 'brand', 'imageUrl', 'targetPrice', 'addedAt',
+              'lastNotifiedPrice'])
+          && validWishlistItem(request.resource.data, perfumeId)
+          && request.resource.data.addedAt == resource.data.addedAt
+          && request.resource.data.get('lastNotifiedPrice', null)
+              == resource.data.get('lastNotifiedPrice', null);
+
+        allow delete: if isUser(userId);
+      }
+
+      // ---------- Móviles para notificaciones push ----------
+      // Un documento por móvil y el ID es el token de FCM: el mismo móvil no
+      // se guarda dos veces. Solo lo lee y escribe su dueño; la Cloud Function
+      // de bajadas de precio los lee con el Admin SDK (sin pasar por aquí).
+      match /devices/{token} {
+        function validDevice(d) {
+          return d.keys().hasOnly(['token', 'platform', 'updatedAt'])
+            && d.token == token
+            && token.size() <= 1000
+            && d.platform == 'android'
+            && d.updatedAt == request.time;
+        }
+
+        allow get, delete: if isUser(userId);
+        allow create, update: if isUser(userId) && validDevice(request.resource.data);
+        // Nadie lista los tokens desde la app
+        allow list: if false;
+      }
+
+      // ---------- Avisos de bajada de precio ----------
+      // Los crea solo la Cloud Function. El usuario puede leerlos y marcarlos
+      // como leídos, nada más.
+      match /alerts/{alertId} {
+        allow get: if isUser(userId);
+        allow list: if isUser(userId) && smallList(50);
+        allow update: if isUser(userId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+          && request.resource.data.read is bool;
+        allow create, delete: if false;
       }
     }
   }

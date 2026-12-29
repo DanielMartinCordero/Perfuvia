@@ -13,6 +13,9 @@ ios/Runner/GoogleService-Info.plist
 macos/Runner/GoogleService-Info.plist
 firebase_options.dart
 
+# --- Valores de --dart-define-from-file (se copia del .example) ---
+config/dart_defines.json
+
 # --- Caché local de Firebase CLI ---
 .firebase/
 
@@ -92,3 +95,7 @@ tools/stores/node_modules/
 functions/venv/
 functions/__pycache__/
 firebase-debug*.log
+
+# --- Experimentos (experiments/*): entornos virtuales y caché ---
+experiments/*/.venv/
+experiments/*/__pycache__/

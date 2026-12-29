@@ -21,8 +21,12 @@ class AppSnackBar {
       warningOn(ScaffoldMessenger.of(context), message);
 
   /// Aviso neutro: usa los colores por defecto del SnackBarTheme.
-  static void info(BuildContext context, String message) =>
-      infoOn(ScaffoldMessenger.of(context), message);
+  /// action es opcional: un botón dentro del aviso (p. ej. "Deshacer").
+  static void info(
+    BuildContext context,
+    String message, {
+    SnackBarAction? action,
+  }) => infoOn(ScaffoldMessenger.of(context), message, action: action);
 
   static void successOn(ScaffoldMessengerState messenger, String message) {
     final brand = _brand(messenger);
@@ -39,8 +43,12 @@ class AppSnackBar {
     _show(messenger, message, brand.warning, brand.onWarning);
   }
 
-  static void infoOn(ScaffoldMessengerState messenger, String message) {
-    _show(messenger, message, null, null);
+  static void infoOn(
+    ScaffoldMessengerState messenger,
+    String message, {
+    SnackBarAction? action,
+  }) {
+    _show(messenger, message, null, null, action: action);
   }
 
   static BrandColors _brand(ScaffoldMessengerState messenger) =>
@@ -50,8 +58,9 @@ class AppSnackBar {
     ScaffoldMessengerState messenger,
     String message,
     Color? background,
-    Color? foreground,
-  ) {
+    Color? foreground, {
+    SnackBarAction? action,
+  }) {
     messenger.showSnackBar(
       SnackBar(
         content: Text(
@@ -59,6 +68,7 @@ class AppSnackBar {
           style: foreground == null ? null : TextStyle(color: foreground),
         ),
         backgroundColor: background,
+        action: action,
       ),
     );
   }
