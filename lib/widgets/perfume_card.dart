@@ -153,7 +153,7 @@ class PerfumeCard extends StatelessWidget {
     );
 
     // "Cardamomo · Toffee": las dos primeras notas, con mayúscula inicial
-    final String notes = entry.notes
+    final String notes = entry.noteLabels
         .take(_maxNotes)
         .map(_capitalize)
         .join(' · ');

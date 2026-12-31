@@ -332,9 +332,9 @@ class _PerfumeDetailScreenState extends State<PerfumeDetailScreen> {
                             fontSize: 18, fontWeight: FontWeight.bold),
                       ),
                     ),
-                    _buildNotesSection("Salida", perfume.notes['top']),
-                    _buildNotesSection("Corazón", perfume.notes['heart']),
-                    _buildNotesSection("Fondo", perfume.notes['base']),
+                    _buildNotesSection("Salida", perfume.noteLabels('top')),
+                    _buildNotesSection("Corazón", perfume.noteLabels('heart')),
+                    _buildNotesSection("Fondo", perfume.noteLabels('base')),
                     const Divider(height: 32),
                   ],
 
