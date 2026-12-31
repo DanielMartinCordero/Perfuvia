@@ -4,8 +4,6 @@ A mobile and web app for fragrance collectors: browse a catalog of ~1,000 perfum
 
 **Live demo:** [perfuvia.com](https://perfuvia.com) · Android and Web
 
-_Screenshots: catalog, detail, vault, nearby shops map (TODO)_
-
 ## Features
 
 - Catalog with pagination, genre and season filters, and instant search by name, brand or note
@@ -47,11 +45,11 @@ Highlights:
 git clone https://github.com/DanielMartinCordero/Perfuvia.git
 cd Perfuvia
 flutter pub get
-cp config/dart_defines.example.json config/dart_defines.json
+cp config/dart_defines.example.json config/dart_defines.json   # Windows: copy config\dart_defines.example.json config\dart_defines.json
 flutter run -d chrome --dart-define-from-file=config/dart_defines.json
 ```
 
-The Firebase config files (`lib/firebase_options.dart`, `android/app/google-services.json`) are not in the repo. Generate your own with `flutterfire configure` or ask the maintainer. Full setup in [docs/deployment.md](docs/deployment.md).
+Running it needs a Firebase project with Authentication, Cloud Firestore and the Cloud Functions in `functions/` deployed. The config files (`lib/firebase_options.dart`, `android/app/google-services.json`) are not in the repo: generate your own with `flutterfire configure` or ask the maintainer. Security notes are in [docs/security-review.md](docs/security-review.md).
 
 ## License
 
