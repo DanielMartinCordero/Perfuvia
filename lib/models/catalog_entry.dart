@@ -1,3 +1,4 @@
+import '../utils/note_labels.dart';
 import '../utils/search_normalizer.dart';
 import 'perfume.dart';
 
@@ -10,7 +11,10 @@ class CatalogEntry {
   final String name;
   final String imageUrl;
   final String genre;
-  final List<String> notes;
+  final List<String> notes; // en inglés, como en Firestore
+
+  // Las notas en español, para pintarlas en la tarjeta
+  List<String> get noteLabels => notes.map(noteLabel).toList();
 
   // Precio más bajo en stock (bestOffer). Solo lo traen las entradas de las
   // páginas del catálogo, que salen de perfumes/{id} completos; el índice
@@ -74,7 +78,10 @@ class CatalogEntry {
       searchName: normalizeForSearch(name),
       searchTitle: searchTitle,
       searchWords: searchTitle.split(' '),
-      searchNoteWords: normalizeForSearch(notes.join(' '))
+      // En inglés y en español: "vainilla" también encuentra "vanilla"
+      searchNoteWords: normalizeForSearch(
+        [...notes, ...notes.map(noteLabel)].join(' '),
+      )
           .split(' ')
           .where((word) => word.isNotEmpty)
           .toSet(),
