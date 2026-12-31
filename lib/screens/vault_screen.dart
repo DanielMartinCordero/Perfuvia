@@ -3,20 +3,26 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../routes/app_routes.dart';
-import 'package:material_symbols_icons/symbols.dart';
 import '../models/vault_item.dart';
 import '../services/photo_services/image_compression/image_compression.dart';
 import '../services/photo_services/photo_service.dart';
 import '../services/vault_service.dart';
+import '../theme/theme_context.dart';
+import '../utils/app_snackbar.dart';
 import '../widgets/vault_card/flip_card.dart';
 import '../widgets/vault_card/vault_card_edit_overlay.dart';
 import '../widgets/vault_card/vault_card_front.dart';
 import '../widgets/vault_card/vault_card_back.dart';
 import '../widgets/vault_card/vault_edit_sheet.dart';
+import '../widgets/vault_card/vault_summary.dart';
+import '../widgets/empty_state.dart';
 import '../widgets/guest_prompt.dart';
+import '../widgets/header_glow.dart';
 import '../widgets/perfuvia_top_bar.dart';
 import '../widgets/wishlist/wishlist_tab.dart';
 
+// Ancho máximo del contenido en PC (en pantallas grandes se centra)
+const double _maxContentWidth = 1100;
 
 // Pantalla del armario. Solo decide qué pintar según la sesión:
 // - invitado (o sin sesión): GuestPrompt invitando a crear cuenta.
@@ -61,37 +67,221 @@ class VaultScreen extends StatelessWidget {
   }
 }
 
-// Armario del usuario registrado: pestañas "Tengo" y "Deseos" bajo la
-// barra superior. DefaultTabController une el TabBar con el TabBarView.
-class _VaultTabs extends StatelessWidget {
+// Armario del usuario registrado: título "Armario" con las pestañas en
+// píldora ("Tengo n" y "Deseos n") y, debajo, el contenido de cada una.
+// Cada pestaña nos avisa de cuántos elementos tiene para enseñar el número.
+class _VaultTabs extends StatefulWidget {
   const _VaultTabs({super.key});
 
   @override
+  State<_VaultTabs> createState() => _VaultTabsState();
+}
+
+class _VaultTabsState extends State<_VaultTabs>
+    with SingleTickerProviderStateMixin {
+  // Une la píldora con el TabBarView (deslizar también cambia de pestaña)
+  late final TabController _tabController;
+
+  // null mientras la pestaña aún no ha cargado: no se enseña número
+  int? _vaultCount;
+  int? _wishCount;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 2, vsync: this);
+    // Al cambiar de pestaña (tocando o deslizando) repintamos la píldora
+    _tabController.addListener(_onTabChanged);
+  }
+
+  void _onTabChanged() {
+    setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _tabController.removeListener(_onTabChanged);
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  void _setVaultCount(int count) {
+    if (count == _vaultCount) return;
+    setState(() => _vaultCount = count);
+  }
+
+  void _setWishCount(int count) {
+    if (count == _wishCount) return;
+    setState(() => _wishCount = count);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return DefaultTabController(
-      length: 2,
-      child: Scaffold(
-        appBar: const PerfuviaTopBar(),
-        body: Column(
-          children: [
-            // En PC las pestañas no se estiran de lado a lado
-            Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
-                child: const TabBar(
-                  tabs: [
-                    Tab(icon: Icon(Icons.inventory_2_outlined), text: 'Tengo'),
-                    Tab(icon: Icon(Icons.favorite_border), text: 'Deseos'),
+    return Scaffold(
+      appBar: const PerfuviaTopBar(),
+      // Stack: el velo de color va detrás y el contenido encima
+      body: Stack(
+        children: [
+          const Positioned(top: 0, left: 0, right: 0, child: HeaderGlow()),
+          Column(
+            children: [
+              _buildHeader(context),
+              Expanded(
+                child: TabBarView(
+                  controller: _tabController,
+                  children: [
+                    _RegisteredVault(onCountChanged: _setVaultCount),
+                    WishlistTab(onCountChanged: _setWishCount),
                   ],
                 ),
               ),
-            ),
-            const Expanded(
-              child: TabBarView(
-                children: [_RegisteredVault(), WishlistTab()],
-              ),
-            ),
-          ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Título y píldora, centrados al mismo ancho que el contenido
+  Widget _buildHeader(BuildContext context) {
+    final bool isDesktop = context.isDesktop;
+    // Margen lateral: más aire en PC que en móvil
+    final double side = context.isDesktop ? 24 : 16;
+
+    final Widget title = Text(
+      'Armario',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: context.text.headlineLarge?.copyWith(
+        fontFamily: 'Montserrat',
+        fontSize: isDesktop ? 34 : 26,
+        fontWeight: FontWeight.w700,
+        height: 1.15,
+        color: context.colors.primary,
+      ),
+    );
+
+    final Widget pills = _PillTabs(
+      selectedIndex: _tabController.index,
+      labels: const ['Mi colección', 'Lista de deseos'],
+      counts: [_vaultCount, _wishCount],
+      onSelected: (int index) => _tabController.animateTo(index),
+    );
+
+    // En PC la píldora va pegada al título; en móvil, a la derecha
+    final List<Widget> children = [Flexible(child: title)];
+    if (isDesktop) {
+      children.add(const SizedBox(width: 24));
+      children.add(pills);
+    } else {
+      children.add(const SizedBox(width: 12));
+      children.add(const Spacer());
+      children.add(pills);
+    }
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: _maxContentWidth),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(side, isDesktop ? 32 : 16, side, 8),
+          child: Row(children: children),
+        ),
+      ),
+    );
+  }
+}
+
+// Pestañas en forma de píldora: fondo gris claro y la pestaña activa en
+// blanco con una sombra suave. Cada una lleva su número al lado.
+class _PillTabs extends StatelessWidget {
+  final int selectedIndex;
+  final List<String> labels;
+  final List<int?> counts;
+  final ValueChanged<int> onSelected;
+
+  const _PillTabs({
+    required this.selectedIndex,
+    required this.labels,
+    required this.counts,
+    required this.onSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme colors = context.colors;
+
+    final List<Widget> tabs = [];
+    for (int i = 0; i < labels.length; i++) {
+      tabs.add(_buildTab(context, i));
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: tabs),
+    );
+  }
+
+  Widget _buildTab(BuildContext context, int index) {
+    final ColorScheme colors = context.colors;
+    final bool selected = index == selectedIndex;
+    final int? count = counts[index];
+
+    // La activa en el color de las tarjetas, con sombra; las demás, sin fondo
+    Color background = Colors.transparent;
+    Color textColor = colors.onSurfaceVariant;
+    List<BoxShadow> shadows = [];
+    if (selected) {
+      background = colors.surfaceContainerLowest;
+      textColor = colors.onSurface;
+      shadows = [
+        BoxShadow(
+          color: colors.shadow.withValues(alpha: 0.12),
+          blurRadius: 6,
+          offset: const Offset(0, 1),
+        ),
+      ];
+    }
+
+    final List<Widget> content = [
+      Text(
+        labels[index],
+        style: context.text.labelLarge?.copyWith(
+          color: textColor,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    ];
+    if (count != null) {
+      content.add(const SizedBox(width: 6));
+      content.add(
+        Text(
+          '$count',
+          style: context.text.labelLarge?.copyWith(
+            color: colors.onSurfaceVariant,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      );
+    }
+
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: GestureDetector(
+        onTap: () => onSelected(index),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          decoration: BoxDecoration(
+            color: background,
+            borderRadius: BorderRadius.circular(999),
+            boxShadow: shadows,
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: content),
         ),
       ),
     );
@@ -100,7 +290,10 @@ class _VaultTabs extends StatelessWidget {
 
 // Pestaña "Tengo": los frascos del usuario registrado.
 class _RegisteredVault extends StatefulWidget {
-  const _RegisteredVault();
+  // Avisa a la cabecera de cuántos frascos hay (para la píldora)
+  final ValueChanged<int> onCountChanged;
+
+  const _RegisteredVault({required this.onCountChanged});
 
   @override
   State<_RegisteredVault> createState() => _RegisteredVaultState();
@@ -121,7 +314,7 @@ class _RegisteredVaultState extends State<_RegisteredVault>
   List<VaultItem> _vaultItems = [];
   bool _isLoading = true;
   String? _errorMessage;
-  // Activado desde el botón "Editar armario"
+  // Activado desde el botón "Editar"
   bool _isEditing = false;
   // Filtro "Últimos 30 días": cambia la consulta que escuchamos
   bool _onlyRecent = false;
@@ -147,20 +340,13 @@ class _RegisteredVaultState extends State<_RegisteredVault>
       await _vaultService.saveImage(lost.itemId, bytes);
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Hemos recuperado la foto de tu frasco'),
-          backgroundColor: Colors.green,
-        ),
-      );
+      AppSnackBar.success(context, 'Hemos recuperado la foto de tu frasco');
     } catch (e) {
       debugPrint('No se pudo recuperar la foto perdida: $e');
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('No se pudo recuperar la última foto que hiciste'),
-          backgroundColor: Colors.red,
-        ),
+      AppSnackBar.error(
+        context,
+        'No se pudo recuperar la última foto que hiciste',
       );
     }
   }
@@ -185,6 +371,8 @@ class _RegisteredVaultState extends State<_RegisteredVault>
           // Sin perfumes no hay nada que editar
           if (items.isEmpty) _isEditing = false;
         });
+        // Con el filtro solo vemos una parte: la píldora sigue con el total
+        if (!_onlyRecent) widget.onCountChanged(items.length);
       },
       onError: (error) {
         if (!mounted) return;
@@ -223,7 +411,9 @@ class _RegisteredVaultState extends State<_RegisteredVault>
           ),
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(dialogContext).colorScheme.error,
+            ),
             child: const Text('Eliminar'),
           ),
         ],
@@ -235,20 +425,10 @@ class _RegisteredVaultState extends State<_RegisteredVault>
     try {
       await _vaultService.removeFromVault(item.id);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('${item.name} eliminado de tu armario'),
-          backgroundColor: Colors.green,
-        ),
-      );
+      AppSnackBar.success(context, '${item.name} eliminado de tu armario');
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Ha ocurrido un error'),
-          backgroundColor: Colors.red,
-        ),
-      );
+      AppSnackBar.error(context, 'Ha ocurrido un error');
     }
   }
 
@@ -260,6 +440,8 @@ class _RegisteredVaultState extends State<_RegisteredVault>
   }
 
   Widget _buildBody() {
+    final ColorScheme colors = context.colors;
+
     // FASE 1: CARGANDO
     if (_isLoading) {
       return const Center(child: CircularProgressIndicator());
@@ -273,15 +455,15 @@ class _RegisteredVaultState extends State<_RegisteredVault>
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(Icons.error_outline, size: 60, color: Colors.red),
+              Icon(Icons.error_outline, size: 60, color: colors.error),
               const SizedBox(height: 12),
               Text(
-                'Error al cargar tu bóveda: $_errorMessage',
-                style: const TextStyle(color: Colors.red),
+                'Error al cargar tu armario: $_errorMessage',
+                style: TextStyle(color: colors.error),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 16),
-              ElevatedButton(
+              FilledButton.tonal(
                 onPressed: _subscribeToVault,
                 child: const Text('Reintentar'),
               ),
@@ -291,154 +473,190 @@ class _RegisteredVaultState extends State<_RegisteredVault>
       );
     }
 
+    // FASE 2: VACÍO (de verdad, no porque el filtro lo deje vacío)
+    if (_vaultItems.isEmpty && !_onlyRecent) {
+      return EmptyState(
+        icon: Icons.inventory_2_outlined,
+        title: 'Aún no tienes frascos',
+        message: 'Busca tus perfumes en el catálogo y añádelos con un toque.',
+        actionLabel: 'Ir al catálogo',
+        onAction: () => context.go(AppRoutes.explore),
+      );
+    }
+
+    // FASE 3: CON DATOS
+    // Todo va en una lista que se desplaza: acciones, resumen y tarjetas
+    final bool isDesktop = context.isDesktop;
+    final List<Widget> children = [];
+
+    children.add(_buildActions(isDesktop));
+    children.add(const SizedBox(height: 16));
+
+    if (_vaultItems.isEmpty) {
+      // Solo llega aquí con el filtro puesto (sin él se ve la FASE 2)
+      children.add(
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 48),
+          child: Text(
+            'No has añadido perfumes en los últimos '
+            '${VaultService.recentDays} días.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 16, color: colors.onSurfaceVariant),
+          ),
+        ),
+      );
+    } else {
+      children.add(VaultSummary(items: _vaultItems, compact: !isDesktop));
+      children.add(const SizedBox(height: 20));
+      children.addAll(_buildCardRows(isDesktop));
+    }
+
+    // Margen lateral: más aire en PC que en móvil
+    final double side = context.isDesktop ? 24 : 16;
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: _maxContentWidth),
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(side, 8, side, 24),
+          children: children,
+        ),
+      ),
+    );
+  }
+
+  // Filtro, huecos usados y botones Editar y Añadir. En PC van en una sola
+  // fila; en móvil, en dos para que quepan en pantallas estrechas
+  Widget _buildActions(bool isDesktop) {
+    final ColorScheme colors = context.colors;
+
     // Con el filtro puesto solo vemos una parte del armario, así que no
     // sabemos si está lleno. El detalle vuelve a comprobar el límite al añadir
     final bool isFull =
         !_onlyRecent && _vaultItems.length >= VaultService.freeLimit;
 
-    // FASE 2: VACÍO (de verdad, no porque el filtro lo deje vacío)
-    if (_vaultItems.isEmpty && !_onlyRecent) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32.0),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Symbols.inventory_2, size: 100, color: Colors.grey.shade300),
-              const SizedBox(height: 24),
-              const Text(
-                'Tu bóveda está vacía',
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Empieza a registrar tus botellas y decants para tener tu colección controlada.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.grey),
-              ),
-              const SizedBox(height: 32),
-              ElevatedButton.icon(
-                onPressed: () => context.go(AppRoutes.explore),
-                icon: const Icon(Icons.search),
-                label: const Text('Añadir mis perfumes'),
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                ),
-              ),
-            ],
-          ),
-        ),
+    String slotsText =
+        '${_vaultItems.length} de ${VaultService.freeLimit} huecos';
+    if (_onlyRecent) {
+      slotsText = '${_vaultItems.length} recientes';
+    }
+
+    final Widget filterChip = FilterChip(
+      avatar: _onlyRecent ? null : const Icon(Icons.schedule, size: 18),
+      label: const Text('Últimos ${VaultService.recentDays} días'),
+      selected: _onlyRecent,
+      onSelected: _toggleRecentFilter,
+    );
+
+    final Widget slots = Text(
+      slotsText,
+      style: context.text.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
+    );
+
+    // Sin frascos no hay nada que editar
+    VoidCallback? onEdit;
+    if (_vaultItems.isNotEmpty) {
+      onEdit = () => setState(() => _isEditing = !_isEditing);
+    }
+    final Widget editButton = FilledButton.tonalIcon(
+      onPressed: onEdit,
+      icon: Icon(_isEditing ? Icons.check : Icons.edit_outlined),
+      label: Text(_isEditing ? 'Hecho' : 'Editar'),
+    );
+
+    // Armario lleno: el botón se queda desactivado (el texto de huecos
+    // ya dice que no queda sitio)
+    VoidCallback? onAdd;
+    if (!isFull) {
+      onAdd = () => context.go(AppRoutes.explore);
+    }
+    final Widget addButton = FilledButton.icon(
+      onPressed: onAdd,
+      icon: const Icon(Icons.add),
+      label: const Text('Añadir'),
+    );
+
+    if (isDesktop) {
+      return Row(
+        children: [
+          filterChip,
+          const SizedBox(width: 16),
+          slots,
+          const Spacer(),
+          editButton,
+          const SizedBox(width: 8),
+          addButton,
+        ],
       );
     }
 
-    // FASE 3: CON DATOS
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.all(16.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                _onlyRecent
-                    ? 'Mi Armario (${_vaultItems.length} recientes)'
-                    : 'Mi Armario (${_vaultItems.length}/${VaultService.freeLimit})',
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
-              FilterChip(
-                label: const Text('Últimos ${VaultService.recentDays} días'),
-                selected: _onlyRecent,
-                onSelected: _toggleRecentFilter,
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      onPressed: isFull ? null : () => context.go(AppRoutes.explore),
-                      icon: Icon(
-                        isFull ? Icons.block : Icons.add,
-                        color: isFull ? Colors.white : null,
-                      ),
-                      // FittedBox encoge el texto si el botón no le deja sitio
-                      label: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          isFull ? 'Límite alcanzado' : 'Añadir perfume',
-                          style: TextStyle(color: isFull ? Colors.white : null),
-                        ),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        backgroundColor: isFull ? Colors.red.shade400 : null,
-                        disabledBackgroundColor: isFull ? Colors.red.shade400 : null,
-                        foregroundColor: Colors.white,
-                        disabledForegroundColor: Colors.white,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      onPressed: () => setState(() => _isEditing = !_isEditing),
-                      icon: Icon(_isEditing ? Icons.check : Icons.edit),
-                      label: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(_isEditing ? 'Hecho' : 'Editar armario'),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        backgroundColor: Colors.deepPurple.shade50,
-                        foregroundColor: Colors.deepPurple,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
+        Row(
+          children: [
+            filterChip,
+            const SizedBox(width: 12),
+            const Spacer(),
+            slots,
+          ],
         ),
-        Expanded(
-          child: _vaultItems.isEmpty
-              // Solo llega aquí con el filtro puesto (sin él se ve la FASE 2)
-              ? const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Text(
-                      'No has añadido perfumes en los últimos '
-                      '${VaultService.recentDays} días.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 16, color: Colors.grey),
-                    ),
-                  ),
-                )
-              : ListView.separated(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-            itemCount: _vaultItems.length,
-            separatorBuilder: (context, index) => const SizedBox(height: 20),
-            itemBuilder: (context, index) {
-              final item = _vaultItems[index];
-              return FlipCard(
-                  key: ValueKey(item.id),
-                  width: 500,
-                  height: 260,
-                  borderRadius: 24,
-                  edgeColor: Colors.amber.shade200,
-                  front: VaultCardFront(item:item),
-                  back: VaultCardBack(item:item),
-                  overlay: _isEditing
-                      ? VaultCardEditOverlay(
-                          borderRadius: 24,
-                          onEdit: () => VaultEditSheet.show(context, item),
-                          onDelete: () => _confirmDelete(item),
-                        )
-                      : null,
-              );
-            },
-          ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(child: editButton),
+            const SizedBox(width: 8),
+            Expanded(child: addButton),
+          ],
         ),
       ],
+    );
+  }
+
+  // Tarjetas giratorias: dos por fila en PC y una en móvil
+  List<Widget> _buildCardRows(bool isDesktop) {
+    int perRow = 1;
+    if (isDesktop) perRow = 2;
+
+    final List<Widget> rows = [];
+    for (int start = 0; start < _vaultItems.length; start += perRow) {
+      // Separación entre filas
+      if (start > 0) rows.add(const SizedBox(height: 24));
+
+      final List<Widget> rowChildren = [];
+      for (int i = start; i < start + perRow; i++) {
+        if (i > start) rowChildren.add(const SizedBox(width: 24));
+        if (i < _vaultItems.length) {
+          rowChildren.add(Expanded(child: _buildCard(_vaultItems[i])));
+        } else {
+          // Hueco vacío al final para que la última tarjeta no se estire
+          rowChildren.add(const Expanded(child: SizedBox.shrink()));
+        }
+      }
+      rows.add(Row(children: rowChildren));
+    }
+    return rows;
+  }
+
+  Widget _buildCard(VaultItem item) {
+    Widget? overlay;
+    if (_isEditing) {
+      overlay = VaultCardEditOverlay(
+        borderRadius: 24,
+        onEdit: () => VaultEditSheet.show(context, item),
+        onDelete: () => _confirmDelete(item),
+      );
+    }
+
+    return FlipCard(
+      key: ValueKey(item.id),
+      width: 500,
+      height: 260,
+      borderRadius: 24,
+      edgeColor: Colors.amber.shade200,
+      front: VaultCardFront(item: item),
+      back: VaultCardBack(item: item),
+      overlay: overlay,
     );
   }
 }
