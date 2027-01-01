@@ -4,11 +4,20 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../models/perfume.dart';
 import '../models/wishlist_item.dart';
 import '../utils/validators.dart';
+import 'perfumes_service.dart';
 
 /// Lista de deseos del usuario: users/{uid}/wishlist/{perfumeId}.
 /// Las pantallas solo hablan con este servicio, nunca con Firestore.
 class WishlistService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
+  final PerfumesService _perfumesService = PerfumesService();
+
+  // Perfumes completos ya leídos (id -> perfume), para el precio actual de
+  // cada deseo y para abrir el detalle sin volver a leerlo. Va aquí y no en
+  // la pestaña porque es acceso a datos (una lectura en lote a Firestore)
+  final Map<String, Perfume> _perfumes = {};
+  // IDs ya pedidos, aunque no llegaran: así no se piden en cada cambio
+  final Set<String> _requestedIds = {};
 
   // Máximo de perfumes que se leen de la lista. Las reglas rechazan los
   // listados sin limit o con más de 30 (smallList(30)). Además 30 es el
@@ -79,5 +88,31 @@ class WishlistService {
       throw Exception(error);
     }
     return _userWishlistRef.doc(perfumeId).update({'targetPrice': targetPrice});
+  }
+
+  // Devuelve los perfumes completos de los deseos de [items]. Solo pide a
+  // Firestore los que aún no se han pedido, todos en una sola consulta.
+  // Si la lectura falla, se olvidan para volver a intentarlo la próxima vez
+  // y el error sube a quien llama.
+  Future<Map<String, Perfume>> loadPerfumes(List<WishlistItem> items) async {
+    final List<String> missing = [];
+    for (final WishlistItem item in items) {
+      if (!_requestedIds.contains(item.perfumeId)) {
+        missing.add(item.perfumeId);
+      }
+    }
+    if (missing.isEmpty) return Map.of(_perfumes);
+
+    _requestedIds.addAll(missing);
+    try {
+      final Map<String, Perfume> found =
+          await _perfumesService.getPerfumesBatch(missing);
+      _perfumes.addAll(found);
+    } catch (e) {
+      _requestedIds.removeAll(missing);
+      rethrow;
+    }
+    // Copia: quien llama no puede cambiar la caché del servicio
+    return Map.of(_perfumes);
   }
 }
