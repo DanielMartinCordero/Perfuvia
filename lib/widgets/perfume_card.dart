@@ -6,13 +6,16 @@ import '../routes/app_routes.dart';
 import '../theme/theme_context.dart';
 import '../utils/catalog_labels.dart';
 import '../utils/price_format.dart';
+import 'header_glow.dart';
 
 /// Tarjeta vertical del catálogo: foto grande arriba y, debajo, marca,
 /// nombre, las dos primeras notas y el género.
 /// Si la entrada trae precio (fromPrice, la oferta en stock más barata),
 /// muestra a la derecha la etiqueta "desde X €" (solo "X €" en móvil).
 /// Las entradas del índice de búsqueda no traen precio y no la muestran.
-class PerfumeCard extends StatelessWidget {
+/// Con el ratón encima, detrás de los datos aparece un brillo suave con los
+/// colores de la nube (el mismo HeaderGlow que AppCard).
+class PerfumeCard extends StatefulWidget {
   final CatalogEntry entry;
 
   // true en pantallas grandes (PC): textos y márgenes más grandes
@@ -30,6 +33,14 @@ class PerfumeCard extends StatelessWidget {
   static const double _lineHeight = 1.25;
 
   @override
+  State<PerfumeCard> createState() => _PerfumeCardState();
+}
+
+class _PerfumeCardState extends State<PerfumeCard> {
+  // ¿Está el ratón encima? Lo avisa el InkWell
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -41,21 +52,41 @@ class PerfumeCard extends StatelessWidget {
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(_radius),
+        borderRadius: BorderRadius.circular(PerfumeCard._radius),
         side: isDark
             ? BorderSide(color: context.colors.outlineVariant)
             : BorderSide.none,
       ),
       child: InkWell(
         // Al tocar, navegamos solo con el ID: el detalle lee el perfume completo
-        onTap: () => context.go('${AppRoutes.explore}/detail/${entry.id}'),
+        onTap: () => context.go('${AppRoutes.explore}/detail/${widget.entry.id}'),
+        onHover: (bool hovering) {
+          setState(() {
+            _hovered = hovering;
+          });
+        },
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // La foto se queda con todo el alto que no usan los datos. La
             // cuadrícula da a la tarjeta el alto justo (ver ExploreScreen)
             Expanded(child: _buildPhoto(context)),
-            _buildInfo(context),
+            // Los datos, con el brillo detrás (la foto es opaca y lo taparía)
+            Stack(
+              children: [
+                Positioned.fill(
+                  child: AnimatedOpacity(
+                    opacity: _hovered ? 1 : 0,
+                    duration: const Duration(milliseconds: 200),
+                    child: HeaderGlow(
+                      intensity: 0.35,
+                      fadeColor: Theme.of(context).cardTheme.color,
+                    ),
+                  ),
+                ),
+                _buildInfo(context),
+              ],
+            ),
           ],
         ),
       ),
@@ -67,7 +98,7 @@ class PerfumeCard extends StatelessWidget {
   Widget _buildPhoto(BuildContext context) {
     return Container(
       color: context.brand.photoBackground,
-      padding: EdgeInsets.all(large ? 20 : 16),
+      padding: EdgeInsets.all(widget.large ? 20 : 16),
       child: Stack(
         children: [
           // La sombra va primero en el Stack: así queda detrás del frasco
@@ -111,9 +142,9 @@ class PerfumeCard extends StatelessWidget {
 
   Widget _buildImage(BuildContext context) {
     return Hero(
-      tag: 'perfume-${entry.id}', // el mismo que en el detalle
+      tag: 'perfume-${widget.entry.id}', // el mismo que en el detalle
       child: Image.network(
-        entry.imageUrl,
+        widget.entry.imageUrl,
         fit: BoxFit.contain,
         // En web, si el servidor de la imagen no permite CORS,
         // la pinta como una etiqueta <img> normal
@@ -143,53 +174,53 @@ class PerfumeCard extends StatelessWidget {
     // Android. En PC, letra más grande: el texto manda en la tarjeta y la
     // foto acompaña
     final TextStyle? notesStyle = context.text.bodyMedium?.copyWith(
-      fontSize: large ? 15 : 14,
+      fontSize: widget.large ? 15 : 14,
       fontWeight: FontWeight.w500,
-      height: _lineHeight,
+      height: PerfumeCard._lineHeight,
       color: colors.onSurfaceVariant,
     );
     final TextStyle? genreStyle = notesStyle?.copyWith(
-      fontSize: large ? 14 : 13,
+      fontSize: widget.large ? 14 : 13,
     );
 
     // "Cardamomo · Toffee": las dos primeras notas, con mayúscula inicial
-    final String notes = entry.noteLabels
-        .take(_maxNotes)
+    final String notes = widget.entry.noteLabels
+        .take(PerfumeCard._maxNotes)
         .map(_capitalize)
         .join(' · ');
 
     return Padding(
-      padding: EdgeInsets.all(large ? 20 : 12),
+      padding: EdgeInsets.all(widget.large ? 20 : 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            entry.brand.toUpperCase(),
+            widget.entry.brand.toUpperCase(),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: context.text.labelMedium?.copyWith(
-              fontSize: large ? 13 : 12,
+              fontSize: widget.large ? 13 : 12,
               fontWeight: FontWeight.w600,
               letterSpacing: 1.2,
-              height: _lineHeight,
+              height: PerfumeCard._lineHeight,
               color: colors.onSurfaceVariant,
             ),
           ),
-          SizedBox(height: large ? 4 : 2),
+          SizedBox(height: widget.large ? 4 : 2),
           Text(
-            entry.name,
+            widget.entry.name,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: context.text.titleMedium?.copyWith(
-              fontSize: large ? 18 : 16,
-              fontWeight: large ? FontWeight.w700 : FontWeight.w600,
-              height: _lineHeight,
+              fontSize: widget.large ? 18 : 16,
+              fontWeight: widget.large ? FontWeight.w700 : FontWeight.w600,
+              height: PerfumeCard._lineHeight,
               color: colors.onSurface,
             ),
           ),
           if (notes.isNotEmpty) ...[
-            SizedBox(height: large ? 4 : 2),
+            SizedBox(height: widget.large ? 4 : 2),
             Text(
               notes,
               maxLines: 1,
@@ -197,7 +228,7 @@ class PerfumeCard extends StatelessWidget {
               style: notesStyle,
             ),
           ],
-          SizedBox(height: large ? 12 : 8),
+          SizedBox(height: widget.large ? 12 : 8),
           // Fila inferior: el género a la izquierda y, pegado al borde
           // derecho, el precio más bajo si lo hay (en la búsqueda no viene).
           // spaceBetween manda todo el hueco sobrante al centro
@@ -206,8 +237,8 @@ class PerfumeCard extends StatelessWidget {
             children: [
               // Sin Flexible: los géneros son palabras cortas y así nunca se
               // cortan; el que cede si falta sitio es el precio
-              Text(genreLabels[entry.genre] ?? '', style: genreStyle),
-              if (entry.fromPrice != null) ...[
+              Text(genreLabels[widget.entry.genre] ?? '', style: genreStyle),
+              if (widget.entry.fromPrice != null) ...[
                 const SizedBox(width: 8),
                 // Si no cabe (tarjeta estrecha con letra grande), el precio
                 // se encoge un poco en vez de salirse de la tarjeta
@@ -232,7 +263,7 @@ class PerfumeCard extends StatelessWidget {
   Widget _buildPriceTag(BuildContext context) {
     final colors = context.colors;
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: large ? 10 : 8, vertical: 4),
+      padding: EdgeInsets.symmetric(horizontal: widget.large ? 10 : 8, vertical: 4),
       decoration: BoxDecoration(
         color: colors.tertiaryContainer,
         borderRadius: BorderRadius.circular(999),
@@ -242,7 +273,7 @@ class PerfumeCard extends StatelessWidget {
           children: [
             // En móvil la tarjeta es estrecha: solo el importe, para que la
             // etiqueta quepa sin encogerse
-            if (large)
+            if (widget.large)
               TextSpan(
                 text: 'desde ',
                 style: context.text.bodySmall?.copyWith(
@@ -252,9 +283,9 @@ class PerfumeCard extends StatelessWidget {
                 ),
               ),
             TextSpan(
-              text: formatPrice(entry.fromPrice!),
+              text: formatPrice(widget.entry.fromPrice!),
               style: context.text.titleMedium?.copyWith(
-                fontSize: large ? 16 : 15,
+                fontSize: widget.large ? 16 : 15,
                 fontWeight: FontWeight.w700,
                 color: colors.onTertiaryContainer,
               ),
@@ -262,7 +293,7 @@ class PerfumeCard extends StatelessWidget {
           ],
         ),
         maxLines: 1,
-        style: const TextStyle(height: _lineHeight),
+        style: const TextStyle(height: PerfumeCard._lineHeight),
       ),
     );
   }

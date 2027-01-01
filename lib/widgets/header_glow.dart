@@ -9,11 +9,23 @@ import '../theme/theme_context.dart';
 ///
 /// Se pone dentro de un Stack, detrás del contenido:
 /// `Positioned(top: 0, left: 0, right: 0, child: HeaderGlow())`.
+/// AppCard lo reutiliza, más suave, para el brillo al pasar el ratón.
 class HeaderGlow extends StatelessWidget {
   // Alto del velo en píxeles
   final double height;
 
-  const HeaderGlow({super.key, this.height = 280});
+  // Intensidad del color: 1 es la de la cabecera; menos, más suave
+  final double intensity;
+
+  // Color al que se difumina hacia abajo. Si es null, el fondo de la página
+  final Color? fadeColor;
+
+  const HeaderGlow({
+    super.key,
+    this.height = 280,
+    this.intensity = 1,
+    this.fadeColor,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -21,13 +33,16 @@ class HeaderGlow extends StatelessWidget {
     // petróleo de primary es tan oscuro que, muy transparente, se ve gris
     final Color petrol = context.brand.auraBlobs[1];
     final Color purple = context.brand.auraBlobs[0];
-    final Color page = Theme.of(context).scaffoldBackgroundColor;
+    Color page = Theme.of(context).scaffoldBackgroundColor;
+    final Color? fade = fadeColor;
+    if (fade != null) page = fade;
 
     // En oscuro el color tiene que ser un poco más fuerte para notarse
     double strength = 0.42;
     if (Theme.of(context).brightness == Brightness.dark) {
       strength = 0.50;
     }
+    strength = strength * intensity;
 
     return IgnorePointer(
       child: SizedBox(
