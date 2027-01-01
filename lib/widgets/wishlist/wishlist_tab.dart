@@ -6,12 +6,15 @@ import 'package:go_router/go_router.dart';
 import '../../models/perfume.dart';
 import '../../models/wishlist_item.dart';
 import '../../routes/app_routes.dart';
-import '../../services/perfumes_service.dart';
 import '../../services/wishlist_service.dart';
 import '../../theme/theme_context.dart';
 import '../../utils/app_snackbar.dart';
-import '../../utils/price_format.dart';
+import '../empty_state.dart';
 import 'target_price_dialog.dart';
+import 'wishlist_row.dart';
+
+// Ancho máximo del contenido en PC, el mismo que en la pestaña "Tengo"
+const double _maxContentWidth = 1100;
 
 /// Pestaña "Deseos" del armario. Solo se crea para usuarios registrados
 /// (el invitado ve la GuestPrompt de VaultScreen).
@@ -19,7 +22,10 @@ import 'target_price_dialog.dart';
 /// Escucha la lista en tiempo real y, aparte, lee una vez los perfumes de
 /// la lista para enseñar su precio actual más bajo ("desde X €").
 class WishlistTab extends StatefulWidget {
-  const WishlistTab({super.key});
+  // Avisa a la cabecera del armario de cuántos deseos hay (para la píldora)
+  final ValueChanged<int>? onCountChanged;
+
+  const WishlistTab({super.key, this.onCountChanged});
 
   @override
   State<WishlistTab> createState() => _WishlistTabState();
@@ -30,18 +36,15 @@ class _WishlistTabState extends State<WishlistTab>
     // cancelaría la escucha y se volvería a cargar cada vez
     with AutomaticKeepAliveClientMixin {
   final WishlistService _wishlistService = WishlistService();
-  final PerfumesService _perfumesService = PerfumesService();
 
   StreamSubscription<List<WishlistItem>>? _subscription;
   List<WishlistItem> _items = [];
   bool _isLoading = true;
   String? _errorMessage;
 
-  // Perfumes completos ya leídos (id -> perfume), para el precio actual y
-  // para abrir el detalle sin volver a leerlo
-  final Map<String, Perfume> _perfumes = {};
-  // IDs ya pedidos, aunque no llegaran: así no se piden en cada cambio
-  final Set<String> _requestedIds = {};
+  // Perfumes completos de la lista (id -> perfume), para el precio actual y
+  // para abrir el detalle sin volver a leerlo. Los lee WishlistService
+  Map<String, Perfume> _perfumes = {};
 
   @override
   bool get wantKeepAlive => true;
@@ -71,6 +74,7 @@ class _WishlistTabState extends State<WishlistTab>
           _items = items;
           _isLoading = false;
         });
+        widget.onCountChanged?.call(items.length);
         _loadPrices(items);
       },
       onError: (error) {
@@ -84,24 +88,16 @@ class _WishlistTabState extends State<WishlistTab>
     );
   }
 
-  // Lee en una sola consulta los perfumes que aún no tenemos. Si falla, la
-  // lista se ve igual pero sin precios: no es un error que bloquee nada
+  // Pide al servicio los perfumes de la lista para enseñar su precio. Si
+  // falla, la lista se ve igual pero sin precios: no bloquea nada
   Future<void> _loadPrices(List<WishlistItem> items) async {
-    final List<String> missing = items
-        .map((item) => item.perfumeId)
-        .where((id) => !_requestedIds.contains(id))
-        .toList();
-    if (missing.isEmpty) return;
-    _requestedIds.addAll(missing);
-
     try {
-      final perfumes = await _perfumesService.getPerfumesBatch(missing);
+      final Map<String, Perfume> perfumes =
+          await _wishlistService.loadPerfumes(items);
       if (!mounted) return;
-      setState(() => _perfumes.addAll(perfumes));
+      setState(() => _perfumes = perfumes);
     } catch (e) {
       debugPrint('No se pudieron leer los precios de la lista: $e');
-      // Se olvidan para volver a intentarlo en el próximo cambio
-      _requestedIds.removeAll(missing);
     }
   }
 
@@ -168,49 +164,79 @@ class _WishlistTabState extends State<WishlistTab>
       return _buildEmpty();
     }
 
+    // Ayuda corta arriba y luego los deseos: dos por fila en PC, uno en móvil
+    final bool isDesktop = context.isDesktop;
+    final List<Widget> children = [];
+    children.add(_buildHeader());
+    children.add(const SizedBox(height: 16));
+    children.addAll(_buildRows(isDesktop));
+
+    // Margen lateral: más aire en PC que en móvil
+    final double side = context.isDesktop ? 24 : 16;
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
-        // En PC la lista no se estira de lado a lado
-        constraints: const BoxConstraints(maxWidth: 640),
-        child: ListView.separated(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-          // +1: la primera fila es el título con el número de deseos
-          itemCount: _items.length + 1,
-          separatorBuilder: (_, _) => const SizedBox(height: 12),
-          itemBuilder: (context, index) {
-            if (index == 0) return _buildHeader();
-            final WishlistItem item = _items[index - 1];
-            return _WishlistRow(
-              key: ValueKey(item.perfumeId),
-              item: item,
-              bestPrice: _perfumes[item.perfumeId]?.bestOffer?.price,
-              onTap: () => _openDetail(item),
-              onEditTarget: () => TargetPriceDialog.show(context, item),
-              onRemove: () => _remove(item),
-            );
-          },
+        constraints: const BoxConstraints(maxWidth: _maxContentWidth),
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(side, 8, side, 24),
+          children: children,
         ),
       ),
     );
   }
 
+  // Filas de la lista. Igual que en "Tengo": se van metiendo de dos en dos
+  // (o de uno en uno en móvil) dentro de un Row
+  List<Widget> _buildRows(bool isDesktop) {
+    int perRow = 1;
+    if (isDesktop) perRow = 2;
+
+    final List<Widget> rows = [];
+    for (int start = 0; start < _items.length; start += perRow) {
+      if (start > 0) rows.add(const SizedBox(height: 12));
+
+      final List<Widget> rowChildren = [];
+      for (int i = start; i < start + perRow; i++) {
+        if (i > start) rowChildren.add(const SizedBox(width: 16));
+        if (i < _items.length) {
+          rowChildren.add(Expanded(child: _buildRow(_items[i])));
+        } else {
+          // Hueco vacío para que el último deseo no ocupe todo el ancho
+          rowChildren.add(const Expanded(child: SizedBox.shrink()));
+        }
+      }
+      rows.add(
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: rowChildren,
+        ),
+      );
+    }
+    return rows;
+  }
+
+  Widget _buildRow(WishlistItem item) {
+    return WishlistRow(
+      key: ValueKey(item.perfumeId),
+      item: item,
+      bestPrice: _perfumes[item.perfumeId]?.bestOffer?.price,
+      onTap: () => _openDetail(item),
+      onEditTarget: () => TargetPriceDialog.show(context, item),
+      onRemove: () => _remove(item),
+    );
+  }
+
+  // Solo la ayuda: el número de deseos ya va en la píldora de arriba
   Widget _buildHeader() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Mis deseos (${_items.length})',
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          _items.length >= WishlistService.maxItems
-              ? 'Se muestran los ${WishlistService.maxItems} más recientes.'
-              : 'Pon un precio objetivo y te avisaremos cuando baje.',
-          style: TextStyle(color: context.colors.onSurfaceVariant),
-        ),
-      ],
+    String help = 'Pon un precio objetivo y te avisamos cuando baje.';
+    if (_items.length >= WishlistService.maxItems) {
+      help = 'Se muestran los ${WishlistService.maxItems} más recientes.';
+    }
+    return Text(
+      help,
+      style: context.text.bodyMedium?.copyWith(
+        color: context.colors.onSurfaceVariant,
+      ),
     );
   }
 
@@ -229,7 +255,7 @@ class _WishlistTabState extends State<WishlistTab>
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 16),
-            ElevatedButton(
+            FilledButton.tonal(
               onPressed: _subscribe,
               child: const Text('Reintentar'),
             ),
@@ -240,197 +266,13 @@ class _WishlistTabState extends State<WishlistTab>
   }
 
   Widget _buildEmpty() {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.favorite_border,
-              size: 100,
-              color: context.colors.tertiary.withValues(alpha: 0.4),
-            ),
-            const SizedBox(height: 24),
-            const Text(
-              'Tu lista de deseos está vacía',
-              style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Pulsa el corazón en un perfume para guardarlo aquí y te '
-              'avisaremos cuando baje de precio.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: context.colors.onSurfaceVariant),
-            ),
-            const SizedBox(height: 32),
-            ElevatedButton.icon(
-              onPressed: () => context.go(AppRoutes.explore),
-              icon: const Icon(Icons.search),
-              label: const Text('Ir al catálogo'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Una fila de la lista: foto, nombre, marca, precio actual y aviso.
-/// Se puede quitar deslizando o con el botón de la papelera.
-class _WishlistRow extends StatelessWidget {
-  final WishlistItem item;
-  final double? bestPrice; // null si no hay ofertas o aún no se ha leído
-  final VoidCallback onTap;
-  final VoidCallback onEditTarget;
-  final VoidCallback onRemove;
-
-  const _WishlistRow({
-    super.key,
-    required this.item,
-    required this.bestPrice,
-    required this.onTap,
-    required this.onEditTarget,
-    required this.onRemove,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-
-    //Dismisible para poder deslizar un elemento y eliminarlo
-    return Dismissible(
-      key: ValueKey('dismiss-${item.perfumeId}'),
-      direction: DismissDirection.endToStart,
-      onDismissed: (_) => onRemove(),
-      background: Container(
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.symmetric(horizontal: 24),
-        decoration: BoxDecoration(
-          color: colors.errorContainer,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Icon(Icons.delete_outline, color: colors.onErrorContainer),
-      ),
-      child: Card(
-        margin: EdgeInsets.zero,
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildPhoto(),
-                const SizedBox(width: 12),
-                Expanded(child: _buildInfo(context)),
-                IconButton(
-                  tooltip: 'Quitar de la lista',
-                  onPressed: onRemove,
-                  icon: const Icon(Icons.delete_outline),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildPhoto() {
-    return Container(
-      width: 72,
-      height: 72,
-      padding: const EdgeInsets.all(6),
-      decoration: BoxDecoration(
-        // Fondo blanco también en oscuro: las fotos de los frascos lo traen
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Image.network(
-        item.imageUrl,
-        fit: BoxFit.contain,
-        webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
-        errorBuilder: (_, _, _) =>
-            Icon(Icons.image_not_supported_outlined, color: Colors.grey.shade400),
-      ),
-    );
-  }
-
-  Widget _buildInfo(BuildContext context) {
-    final colors = context.colors;
-    final double? target = item.targetPrice;
-    // ¿El precio actual ya está por debajo del objetivo?
-    final bool reached =
-        target != null && bestPrice != null && bestPrice! <= target;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          item.brand.toUpperCase(),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: context.text.labelSmall?.copyWith(
-            color: colors.onSurfaceVariant,
-            letterSpacing: 1.1,
-          ),
-        ),
-        Text(
-          item.name,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 6),
-        if (bestPrice != null)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-              color: colors.tertiaryContainer,
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: Text(
-              'desde ${formatPrice(bestPrice!)}',
-              style: TextStyle(
-                color: colors.onTertiaryContainer,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        const SizedBox(height: 4),
-        // Precio objetivo: se toca para cambiarlo o quitarlo
-        TextButton.icon(
-          onPressed: onEditTarget,
-          style: TextButton.styleFrom(
-            padding: EdgeInsets.zero,
-            visualDensity: VisualDensity.compact,
-            foregroundColor: colors.tertiary,
-          ),
-          icon: Icon(
-            target == null
-                ? Icons.notifications_none
-                : Icons.notifications_active,
-            size: 18,
-          ),
-          label: Text(
-            target == null
-                ? 'Avísame si baja de precio'
-                : 'Avísame por debajo de ${formatPrice(target)}',
-          ),
-        ),
-        if (reached)
-          Text(
-            '¡Ya está por debajo de tu precio!',
-            style: TextStyle(
-              color: context.brand.success,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-      ],
+    return EmptyState(
+      icon: Icons.favorite_border,
+      title: 'Aún no tienes deseos',
+      message: 'Pulsa el corazón en un perfume para guardarlo aquí y te '
+          'avisaremos cuando baje de precio.',
+      actionLabel: 'Ir al catálogo',
+      onAction: () => context.go(AppRoutes.explore),
     );
   }
 }
