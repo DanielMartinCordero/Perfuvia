@@ -45,38 +45,73 @@ class PushService {
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   /// Lo llama AuthService al entrar con una cuenta registrada.
+  /// Ya NO pregunta al usuario: el permiso se pide con contexto, la primera
+  /// vez que pulsa "Lo quiero" o pone un precio objetivo (askPermission).
+  /// Aquí solo se mira si ya lo había dado antes; en ese caso, se activa todo.
   Future<void> start(String uid) async {
     if (!_isSupported || _uid == uid) return;
     await stop(); // por si había otro usuario
+    // Se guarda aunque no haya permiso: askPermission lo necesita luego para
+    // saber de quién es el token
     _uid = uid;
 
     try {
-      final messaging = FirebaseMessaging.instance;
-
-      // Android 13 o superior pregunta al usuario. Si dice que no, no se
-      // guarda el token: no tiene sentido enviarle avisos.
-      final settings = await messaging.requestPermission();
-      if (settings.authorizationStatus == AuthorizationStatus.denied) return;
-
-      final String? token = await messaging.getToken();
-      if (token != null) await _saveToken(token);
-
-      _subscriptions.addAll([
-        // FCM puede cambiar el token (reinstalar, borrar datos...)
-        messaging.onTokenRefresh.listen(_saveToken),
-        // App abierta: Android no pinta la notificación, la enseñamos nosotros
-        FirebaseMessaging.onMessage.listen(_showInApp),
-        // App en segundo plano y el usuario toca la notificación
-        FirebaseMessaging.onMessageOpenedApp.listen(_openPerfume),
-      ]);
-
-      // App cerrada y el usuario la abrió tocando la notificación
-      final RemoteMessage? initial = await messaging.getInitialMessage();
-      if (initial != null) _openPerfume(initial);
+      final NotificationSettings settings =
+          await FirebaseMessaging.instance.getNotificationSettings();
+      // En Android 12 o anterior siempre sale "authorized": no hay pregunta
+      if (settings.authorizationStatus == AuthorizationStatus.authorized) {
+        await _register();
+      }
     } catch (e) {
       // Sin push la app funciona igual: solo se registra el error
       debugPrint('PushService.start: $e');
     }
+  }
+
+  /// Pide permiso para enviar notificaciones (el diálogo de Android 13 o
+  /// superior) y, si el usuario acepta, activa los avisos.
+  /// Se puede llamar muchas veces: si ya se concedió o se denegó, Android no
+  /// vuelve a enseñar el diálogo y responde al momento.
+  Future<void> askPermission() async {
+    // En web o sin cuenta registrada no hay avisos push
+    if (!_isSupported || _uid == null) return;
+    // Ya activado: nada que hacer
+    if (_token != null) return;
+
+    try {
+      final NotificationSettings settings =
+          await FirebaseMessaging.instance.requestPermission();
+      if (settings.authorizationStatus == AuthorizationStatus.authorized) {
+        await _register();
+      }
+    } catch (e) {
+      debugPrint('PushService.askPermission: $e');
+    }
+  }
+
+  // Con el permiso ya dado: guarda el token del móvil y empieza a escuchar
+  // los avisos. Lo llaman start (si ya había permiso) y askPermission (si el
+  // usuario acaba de aceptar)
+  Future<void> _register() async {
+    // Si ya estaba escuchando, no se suscribe dos veces
+    if (_subscriptions.isNotEmpty) return;
+    final FirebaseMessaging messaging = FirebaseMessaging.instance;
+
+    final String? token = await messaging.getToken();
+    if (token != null) await _saveToken(token);
+
+    // FCM puede cambiar el token (reinstalar, borrar datos...)
+    _subscriptions.add(messaging.onTokenRefresh.listen(_saveToken));
+    // App abierta: Android no pinta la notificación, la enseñamos nosotros
+    _subscriptions.add(FirebaseMessaging.onMessage.listen(_showInApp));
+    // App en segundo plano y el usuario toca la notificación
+    _subscriptions.add(
+      FirebaseMessaging.onMessageOpenedApp.listen(_openPerfume),
+    );
+
+    // App cerrada y el usuario la abrió tocando la notificación
+    final RemoteMessage? initial = await messaging.getInitialMessage();
+    if (initial != null) _openPerfume(initial);
   }
 
   /// Lo llama AuthService.signOut() ANTES de cerrar la sesión: hace falta la

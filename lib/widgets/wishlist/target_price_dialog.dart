@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../models/wishlist_item.dart';
 import '../../services/wishlist_service.dart';
+import '../../services/push_service.dart';
 import '../../utils/app_snackbar.dart';
 import '../../utils/validators.dart';
 
@@ -80,6 +81,9 @@ class _TargetPriceDialogState extends State<TargetPriceDialog> {
         targetPrice,
       );
       navigator.pop();
+      if(targetPrice != null) {
+        PushService.instance.askPermission();
+      }
       AppSnackBar.successOn(
         messenger,
         targetPrice == null

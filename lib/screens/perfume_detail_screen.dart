@@ -8,6 +8,7 @@ import '../services/auth_service.dart';
 import '../services/perfumes_service.dart';
 import '../services/vault_service.dart';
 import '../services/wishlist_service.dart';
+import '../services/push_service.dart';
 import '../theme/theme_context.dart';
 import '../utils/app_snackbar.dart';
 import '../widgets/live/live_viewers_chip.dart';
@@ -77,6 +78,8 @@ class _PerfumeDetailScreenState extends State<PerfumeDetailScreen> {
         AppSnackBar.info(context, '${perfume.name} quitado de tu lista de deseos');
       } else {
         await _wishlistService.add(perfume);
+        //No necesita await, independientemente de lo que conteste el usuario la app hará lo mismo
+        PushService.instance.askPermission();
         if (!mounted) return;
         AppSnackBar.success(
           context,
