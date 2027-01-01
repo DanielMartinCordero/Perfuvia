@@ -10,6 +10,7 @@ import '../routes/app_routes.dart';
 import '../services/catalog_search_service.dart';
 import '../services/perfumes_service.dart';
 import '../theme/theme_context.dart';
+import '../utils/content_width.dart';
 import '../widgets/catalog/brand_of_day_card.dart';
 import '../widgets/catalog/catalog_grid.dart';
 import '../widgets/catalog/catalog_header.dart';
@@ -20,15 +21,10 @@ import '../widgets/search_bar_widget.dart';
 
 // Margen lateral del contenido: el mismo que el de PerfuviaTopBar, para que
 // el título y la cuadrícula empiecen justo debajo del logo
-const double _sideMarginDesktop = 32;
 const double _sideMarginMobile = 16;
 
-// Ancho del contenido en PC (título, filtros y cuadrícula), centrado: el
-// 60 % de la ventana, para que en monitores anchos los perfumes llenen la
-// pantalla, y nunca menos de 1240 px (o todo el ancho, si la ventana es
-// más estrecha)
-const double _contentBaseWidth = 1240;
-const double _contentWidthFactor = 0.6;
+// El ancho del contenido en PC (título, filtros y cuadrícula) sale de
+// desktopContentWidth (utils/content_width.dart), que comparte con el detalle
 
 /// Pantalla del catálogo: estado y lógica (búsqueda, paginación y filtros).
 /// La cabecera y la cuadrícula están en lib/widgets/catalog/.
@@ -189,10 +185,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
     final bool isDesktop = context.isDesktop;
     // Margen lateral. En PC, el que deja el contenido centrado
     final double width = MediaQuery.sizeOf(context).width;
-    final double contentWidth = math.max(
-      math.min(width - 2 * _sideMarginDesktop, _contentBaseWidth),
-      width * _contentWidthFactor,
-    );
+    final double contentWidth = desktopContentWidth(width);
     final double padding = isDesktop
         ? (width - contentWidth) / 2
         : _sideMarginMobile;
